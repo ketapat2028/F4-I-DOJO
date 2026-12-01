@@ -101,7 +101,9 @@ if (fs.existsSync(BUILD_PATH)) {
 }
 
 // ========== DATABASE CONFIGURATION ==========
-const pool = mariadb.createPool({
+// เครื่อง dev ที่ไม่มี MariaDB ตั้ง DB_DRIVER=pglite ใน .env — ไม่ได้ตั้ง = ใช้ MariaDB เหมือนเดิม
+const USE_PGLITE = process.env.DB_DRIVER === 'pglite';
+const pool = USE_PGLITE ? null : mariadb.createPool({
   host: process.env.DB_HOST || 'localhost',
   user: process.env.DB_USER,
   password: process.env.DB_PASS,
@@ -111,7 +113,9 @@ const pool = mariadb.createPool({
   timezone: '+07:00'
 });
 
-async function query(sql, params = []) {
+const query = USE_PGLITE ? require('./db/pglite').query : mariadbQuery;
+
+async function mariadbQuery(sql, params = []) {
   let conn;
   try {
     conn = await pool.getConnection();

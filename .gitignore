@@ -31,3 +31,5 @@ npm-debug.log*
 .claude/
 กลับมาทำต่อ
 CLAUDE.md
+# DB ที่รันในเครื่อง dev (PGlite)
+backend/pglite-data/
