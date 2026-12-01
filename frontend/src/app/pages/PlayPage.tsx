@@ -822,8 +822,10 @@ export function PlayPage() {
         />
       )}
 
-      {/* เฉลยคำตอบที่ถูกแบบ overlay กลางจอ — โผล่พร้อมกันกับช่วงปุ่มเขียวเด้ง แล้วหายไปเองตอนเปลี่ยนข้อ */}
-      {pickedCorrectOption && (
+      {/* เฉลยคำตอบที่ถูกแบบ overlay กลางจอ — โผล่พร้อมกันกับช่วงปุ่มเขียวเด้ง แล้วหายไปเองตอนเปลี่ยนข้อ
+          ข้อที่มี VDO เฉลย: picked ยังค้างจนกว่า VDO จะจบ (advance) และ overlay นี้ z สูงกว่าหน้าต่าง VDO
+          จึงต้องซ่อนเองตอน VDO เริ่ม ไม่งั้นป๊อปอัปจะค้างทับ VDO ตลอดคลิป */}
+      {pickedCorrectOption && !answerPlaying && (
         <div key={pickedCorrectOption.id} className="pointer-events-none fixed inset-0 z-[56] flex items-center justify-center p-4">
           <div className="f1-pop-in-spring flex max-w-xs flex-col items-center gap-2 rounded-2xl border-2 border-[#15803D] bg-white px-6 py-5 text-center shadow-xl sm:max-w-sm sm:gap-3 sm:px-10 sm:py-7 lg:max-w-md lg:rounded-3xl lg:border-4 lg:px-14 lg:py-9">
             <span className="flex size-14 items-center justify-center rounded-full bg-[#15803D] text-white shadow-md sm:size-20 lg:size-24">
