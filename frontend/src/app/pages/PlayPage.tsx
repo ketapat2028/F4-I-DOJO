@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, CircleCheck, CircleX, Flag, Home, Loader2, Play, RotateCcw, ThumbsUp, Timer, Trophy, X } from "lucide-react";
 import { Confetti } from "../components/Confetti";
+import { QuestionVideo, setVideoPlaying } from "../components/QuestionVideo";
 import { F1Header } from "../components/F1Header";
 import { Button } from "../components/ui/button";
 import { cn } from "../components/ui/utils";
@@ -8,10 +9,9 @@ import type { AnswerOption, MatchPair, Theme } from "../types/theme";
 import { getGame, isPairComplete, NoGameError } from "../utils/gameStore";
 import { forwardKeys, isEmbedded, listenPortal, sendResult, type PortalAck, type PortalResult } from "../utils/portalBridge";
 
-// idle = รอกดเริ่ม · jigsaw = นับถอยหลังเกมจิ๊กซอนอกเว็บ · jigsawDone = หมดเวลาจิ๊กซอ
-// playing = กำลังเล่น (เกมตอบคำถาม) · finished = จบเกมตอบคำถาม (ตอบครบหรือหมดเวลา)
-// จิ๊กซออยู่ก่อนหรือหลังเกมตอบคำถามได้ (game.firstGame) — jigsaw/jigsawDone ใช้ซ้ำทั้ง 2 ตำแหน่ง ดูบริบทจาก game.firstGame ตอน render
-type Phase = "idle" | "jigsaw" | "jigsawDone" | "playing" | "finished";
+// idle = รอกดเริ่ม · playing = กำลังเล่น · finished = ตอบถูกครบทุกข้อแล้ว
+// (จิ๊กซอถูกลบออกแล้ว 2026-12-07 — เกมที่ 2 คือ /timed เป็นกิจกรรมแยกบนจอ Station)
+type Phase = "idle" | "playing" | "finished";
 // 1 ข้อที่จะเล่น: ตัวเลือกสลับลำดับไว้แล้วตอนเริ่มรอบ
 type Round = { pair: MatchPair; options: AnswerOption[] };
 // เกมตอบคำถามไม่จำกัดเวลา + ต้องตอบจนถูกทุกข้อ → จบเกม = ผ่านเสมอ (score 100)
@@ -25,12 +25,6 @@ const ACK_TIMEOUT_MS = 10_000;
 const REVEAL_MS = 2200;
 // ตอบผิด: ให้เห็นเอฟเฟกต์ผิดก่อน แล้วค่อยเด้งป๊อปอัปถามดู VDO ซ้ำ
 const WRONG_REVEAL_MS = 700;
-// จิ๊กซอเป็นเกมที่สอง (ปิดท้าย): ให้เห็นหน้าสรุปผล PASS/FAIL แป๊บนึงก่อนขึ้นนับถอยหลังต่อเอง
-const SECOND_GAME_DELAY_MS = 3000;
-// เวลาเหลือเท่านี้ (วินาที) ตัวเลขเริ่มกะพริบ
-const LOW_TIME_S = 30;
-// VDO เฉลยไม่ขยับเลยนานเท่านี้ (โหลดไม่ขึ้น/ค้างกลางทาง) = ข้ามไปข้อถัดไป ไม่ให้เกมค้าง
-const VIDEO_STALL_S = 15;
 const LETTERS = "ABCDEFGHIJ";
 // ตอนถูกฝัง: เว้นขอบล่างให้ปุ่ม "ENTER / SPACEBAR · ผ่านสถานี" ของ portal (~90px, STATION_ACTIVITY.md ข้อ 5)
 export const PORTAL_BOTTOM_GAP = "pb-[96px]";
@@ -80,11 +74,6 @@ function RaceClock({ elapsed, running }: { elapsed: number; running: boolean }) 
       <span className="f1-font-mono text-2xl font-bold tabular-nums leading-none text-white sm:text-4xl lg:text-5xl">{formatTime(elapsed)}</span>
     </div>
   );
-}
-
-// ระหว่าง VDO กำลังเล่น หยุดแอนิเมชันที่วนไม่หยุด (html.f1-video-playing ใน f1.css) ให้ Pi ถอดรหัส VDO ได้เต็มที่
-function setVideoPlaying(on: boolean) {
-  document.documentElement.classList.toggle("f1-video-playing", on);
 }
 
 // VDO ของข้อ: อยู่ในการ์ดคำถามตลอด เล่นวนซ้ำไปเรื่อย ๆ ไม่บังคับดูจบ — ตัวเลือกโผล่ทันที
@@ -154,97 +143,6 @@ function PromptVideo({ src }: { src: string }) {
   );
 }
 
-// VDO เฉลย (หน้าต่างเต็มจอหลังตอบถูก): เล่นอัตโนมัติ ไม่มีปุ่มควบคุม (ข้ามไม่ได้) · จบ/โหลดไม่ได้/ค้าง → onDone ครั้งเดียว
-// browser บล็อกเล่นอัตโนมัติ → แสดงปุ่มให้แตะเล่น
-function QuestionVideo({ src, hint, onDone }: { src: string; hint: string; onDone: () => void }) {
-  const ref = useRef<HTMLVideoElement>(null);
-  const [blocked, setBlocked] = useState(false);
-  const blockedRef = useRef(false);
-  const doneRef = useRef(false);
-  const onDoneRef = useRef(onDone);
-  onDoneRef.current = onDone;
-
-  function finish() {
-    if (doneRef.current) return;
-    doneRef.current = true;
-    onDoneRef.current();
-  }
-
-  function setBlockedBoth(v: boolean) {
-    blockedRef.current = v;
-    setBlocked(v);
-  }
-
-  function tryPlay() {
-    const v = ref.current;
-    if (!v) return;
-    setBlockedBoth(false);
-    v.play().catch((e: unknown) => {
-      // error อื่น (ไฟล์เสีย/โหลดไม่ได้) จะมา onError ของ <video> เอง
-      if (e instanceof DOMException && e.name === "NotAllowedError") setBlockedBoth(true);
-    });
-  }
-
-  // VDO หยุด/จบ/ถูกถอดออก → เอา class ออก แอนิเมชันที่วนไม่หยุดกลับมาเล่นต่อ
-  useEffect(() => () => setVideoPlaying(false), []);
-
-  useEffect(() => {
-    tryPlay();
-    // เฝ้าดูว่าเวลาใน VDO ขยับไหม — ไม่ขยับนาน = โหลดไม่ขึ้นหรือค้าง (ยกเว้นตอนรอแตะเล่น)
-    let last = -1;
-    let still = 0;
-    const watch = window.setInterval(() => {
-      const v = ref.current;
-      if (!v || blockedRef.current) {
-        still = 0;
-        return;
-      }
-      if (v.currentTime !== last) {
-        last = v.currentTime;
-        still = 0;
-      } else if (++still >= VIDEO_STALL_S) {
-        finish();
-      }
-    }, 1000);
-    return () => window.clearInterval(watch);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  return (
-    <div className="relative flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden bg-black">
-      <video
-        ref={ref}
-        src={src}
-        playsInline
-        preload="auto"
-        disablePictureInPicture
-        controlsList="nodownload noplaybackrate noremoteplayback"
-        onContextMenu={(e) => e.preventDefault()}
-        onPlaying={() => setVideoPlaying(true)}
-        onPause={() => setVideoPlaying(false)}
-        onEnded={finish}
-        onError={finish}
-        className="h-full max-h-full w-full object-contain"
-      />
-      {blocked && (
-        <button
-          type="button"
-          onClick={tryPlay}
-          className="f1-font-display f1-press absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/60 text-lg font-bold text-white lg:text-3xl"
-        >
-          <span className="f1-glow flex size-16 items-center justify-center rounded-full bg-f1-brand-bright text-f1-ink shadow-lg lg:size-24">
-            <Play className="size-8 translate-x-0.5 lg:size-12" fill="currentColor" />
-          </span>
-          แตะเพื่อเล่น VDO
-        </button>
-      )}
-      <p className="f1-font-display pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full bg-black/60 px-3 py-1 text-xs text-white lg:text-lg">
-        {hint}
-      </p>
-    </div>
-  );
-}
-
 export function PlayPage() {
   const [game, setGame] = useState<Theme | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -266,8 +164,6 @@ export function PlayPage() {
   // กำลังเล่น VDO เฉลยของข้อปัจจุบัน (หลังตอบถูก) — จบแล้วค่อยไปข้อถัดไป
   const [answerPlaying, setAnswerPlaying] = useState(false);
   const [elapsed, setElapsed] = useState(0);
-  // เวลาที่นับถอยหลังไปแล้วในเฟสจิ๊กซอ (เกมแรก) — แยกจาก elapsed ของเกมตอบคำถาม
-  const [jigsawElapsed, setJigsawElapsed] = useState(0);
   // เอฟเฟกต์ทับหน้าจอ · n เปลี่ยนทุกครั้งให้แอนิเมชันเริ่มใหม่
   const [flash, setFlash] = useState<{ ok: boolean; n: number } | null>(null);
   const [summary, setSummary] = useState<Summary | null>(null);
@@ -344,17 +240,6 @@ export function PlayPage() {
     return () => window.clearInterval(timer);
   }, [clockRunning]);
 
-  const jigsawLimit = game?.jigsawTimeLimitSeconds ?? 0;
-  const jigsawRunning = phase === "jigsaw";
-  useEffect(() => {
-    if (!jigsawRunning) return;
-    const timer = window.setInterval(() => setJigsawElapsed((prev) => prev + 1), 1000);
-    return () => window.clearInterval(timer);
-  }, [jigsawRunning]);
-  useEffect(() => {
-    if (phase === "jigsaw" && jigsawElapsed >= jigsawLimit) setPhase("jigsawDone");
-  }, [jigsawElapsed, phase, jigsawLimit]);
-
   if (!game) {
     return (
       <div className="f1-paper-bg min-h-screen">
@@ -378,16 +263,12 @@ export function PlayPage() {
   const current = rounds[index];
   // โชว์ overlay เฉลยกลางจอตอนตอบถูก — อยู่พร้อมกันกับช่วงที่ปุ่มตัวเลือกเขียวเด้ง (picked ถูกเคลียร์ตอนไปข้อถัดไป)
   const pickedCorrectOption = picked ? current?.options.find((o) => o.id === picked && o.correct) : undefined;
-  const jigsawRemaining = Math.max(0, jigsawLimit - jigsawElapsed);
-  const jigsawLowTime = jigsawRemaining <= LOW_TIME_S;
-  // จิ๊กซอถูกตั้งเป็นเกมที่สอง (ปิดท้าย) — ไม่มี "เกมถัดไป" ให้ไปต่อแล้วหลังจิ๊กซอรอบนี้จบ
-  const jigsawIsSecondGame = game.firstGame === "quiz" && jigsawLimit > 0;
   const score = results.filter(Boolean).length;
   const playableCount = game.pairs.filter(isPairComplete).length;
-  // ระหว่างตอบ: VDO เฉลยของข้อนี้ ไม่มีก็ VDO ข้อถัดไป · ก่อนเริ่ม (หน้าเริ่ม / นับถอยหลังจิ๊กซอ): VDO ข้อแรก กดเริ่มแล้วจะได้ไม่ต้องรอโหลด
+  // ระหว่างตอบ: VDO เฉลยของข้อนี้ ไม่มีก็ VDO ข้อถัดไป · หน้าเริ่ม: VDO ข้อแรก กดเริ่มแล้วจะได้ไม่ต้องรอโหลด
   const firstVideo = game.pairs.find(isPairComplete)?.video;
   const preloadSrc =
-    phase === "playing" ? (current?.pair.answerVideo ?? rounds[index + 1]?.pair.video) : phase === "finished" || jigsawIsSecondGame && phase !== "idle" ? undefined : firstVideo;
+    phase === "playing" ? (current?.pair.answerVideo ?? rounds[index + 1]?.pair.video) : phase === "idle" ? firstVideo : undefined;
   // ตอนถูกฝัง: ส่งผลไปแล้ว (กำลังรอ/ได้ ack) → ให้จอจัดการต่อ
   const resultHandedOff = embedded && (portalStatus === "sending" || portalStatus === "sent");
 
@@ -404,18 +285,6 @@ export function PlayPage() {
       setPortalStatus("error");
       setPortalMsg("ยังไม่ได้รับการยืนยันจากจอ");
     }, ACK_TIMEOUT_MS);
-  }
-
-  // กดเริ่มเกมจากหน้าหลัก: จิ๊กซอเป็นเกมแรก + มีเวลาตั้งไว้ → เข้าเฟสนับถอยหลังก่อน
-  // ไม่งั้น (ข้ามจิ๊กซอ หรือจิ๊กซอถูกตั้งให้เป็นเกมที่สอง) → เข้าเกมตอบคำถามเลย
-  function startFlow() {
-    if (!game) return;
-    if (game.firstGame === "jigsaw" && game.jigsawTimeLimitSeconds > 0) {
-      setJigsawElapsed(0);
-      setPhase("jigsaw");
-      return;
-    }
-    startGame();
   }
 
   function startGame() {
@@ -453,14 +322,6 @@ export function PlayPage() {
     setAnswerPlaying(false);
     setSummary({ score: finalResults.filter(Boolean).length, total, timeUsed: elapsedRef.current });
     report({ result: "pass", score: 100 });
-    // จิ๊กซอเป็นเกมที่สอง (ปิดท้าย) → ส่งผลไป portal ไปแล้วด้านบน (ไม่รอ ack) แล้วค่อยขึ้นนับถอยหลังต่อเองหลังให้เห็นผลแป๊บนึง
-    if (game.firstGame === "quiz" && game.jigsawTimeLimitSeconds > 0) {
-      advanceTimerRef.current = window.setTimeout(() => {
-        advanceTimerRef.current = null;
-        setJigsawElapsed(0);
-        setPhase("jigsaw");
-      }, SECOND_GAME_DELAY_MS);
-    }
   }
 
   // ตอบผิด → เอฟเฟกต์ผิด แล้วเด้งป๊อปอัปให้เลือกดู VDO ซ้ำ/ตอบใหม่ · อยู่ข้อเดิมจนกว่าจะตอบถูก
@@ -515,7 +376,6 @@ export function PlayPage() {
     setRetryPrompt(false);
     setAnswerPlaying(false);
     setElapsed(0);
-    setJigsawElapsed(0);
     setPhase("idle");
   }
 
@@ -659,12 +519,6 @@ export function PlayPage() {
               <p className="text-xs font-medium tracking-widest text-f1-brand-ink lg:text-lg">START LINE</p>
               <p className="text-3xl font-bold text-f1-ink lg:text-5xl">พร้อมออกตัว?</p>
               <ul className="space-y-1 text-left text-base text-f1-ink-2 lg:space-y-2 lg:text-xl">
-                {jigsawLimit > 0 && game.firstGame === "jigsaw" && (
-                  <li>• เริ่มจากต่อจิ๊กซอ {formatTime(jigsawLimit)} ก่อน แล้วค่อยเข้าเกมตอบคำถาม</li>
-                )}
-                {jigsawLimit > 0 && game.firstGame === "quiz" && (
-                  <li>• ตอบคำถามให้จบก่อน แล้วจะมีต่อจิ๊กซออีก {formatTime(jigsawLimit)} ปิดท้าย</li>
-                )}
                 <li>• คำถามทั้งหมด {playableCount} ข้อ เลือกคำตอบที่ถูกข้อละ 1 ตัว</li>
                 <li>• ต้องตอบให้ถูกถึงจะไปข้อถัดไป ตอบผิดได้ตอบใหม่เรื่อย ๆ</li>
                 <li>• ข้อที่มี VDO ประกอบ จะเล่นวนให้ดูตลอดโดยไม่ต้องรอ</li>
@@ -674,7 +528,7 @@ export function PlayPage() {
               <Button
                 size="lg"
                 className="f1-glow f1-press h-14 w-full bg-f1-brand text-xl font-bold text-f1-on-brand hover:bg-f1-brand-dark lg:h-20 lg:rounded-xl lg:text-3xl"
-                onClick={startFlow}
+                onClick={startGame}
               >
                 <Flag className="lg:size-8" /> เริ่มเกม
               </Button>
@@ -682,61 +536,8 @@ export function PlayPage() {
           </div>
         )}
 
-        {phase === "jigsaw" && (
-          <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto">
-            <div className="f1-font-display f1-pop-in-spring w-full max-w-lg space-y-4 rounded-2xl border-2 border-f1-line bg-white p-6 text-center shadow-md lg:max-w-3xl lg:space-y-6 lg:rounded-3xl lg:border-4 lg:p-10">
-              <p className="text-xs font-medium tracking-widest text-f1-brand-ink lg:text-lg">JIGSAW</p>
-              <p className="text-2xl font-bold text-f1-ink lg:text-4xl">กำลังต่อจิ๊กซอ…</p>
-              <p
-                className={cn(
-                  "f1-font-mono text-6xl font-bold tabular-nums leading-none text-f1-ink lg:text-9xl",
-                  jigsawLowTime && "f1-timer-blink text-f1-wrong-bright",
-                )}
-              >
-                {formatTime(jigsawRemaining)}
-              </p>
-            </div>
-          </div>
-        )}
-
-        {phase === "jigsawDone" && (
-          <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto">
-            <div className="f1-font-display f1-pop-in-spring w-full max-w-lg space-y-4 rounded-2xl border-2 border-f1-line bg-white p-6 text-center shadow-md lg:max-w-3xl lg:space-y-6 lg:rounded-3xl lg:border-4 lg:p-10">
-              <p className="text-3xl font-bold text-f1-wrong lg:text-5xl">หมดเวลาแล้ว</p>
-              {jigsawIsSecondGame ? (
-                // จิ๊กซอเป็นเกมที่สอง (ปิดท้าย) — จบกิจกรรมแล้ว ไม่มีเกมถัดไป
-                embedded ? (
-                  <p className="text-lg text-f1-mute lg:text-2xl">ผ่านแล้ว — จอจะไปต่อเอง</p>
-                ) : (
-                  <>
-                    <p className="text-lg text-f1-ink-2 lg:text-2xl">จบกิจกรรมแล้ว</p>
-                    <Button
-                      size="lg"
-                      className="f1-glow f1-press h-14 w-full bg-f1-brand text-xl font-bold text-f1-on-brand hover:bg-f1-brand-dark lg:h-20 lg:rounded-xl lg:text-3xl"
-                      onClick={goHome}
-                    >
-                      <Home className="lg:size-8" /> กลับไปหน้าหลัก
-                    </Button>
-                  </>
-                )
-              ) : (
-                <>
-                  <p className="text-lg text-f1-ink-2 lg:text-2xl">เริ่มเกมถัดไปหรือไม่</p>
-                  <Button
-                    size="lg"
-                    className="f1-glow f1-press h-14 w-full bg-f1-brand text-xl font-bold text-f1-on-brand hover:bg-f1-brand-dark lg:h-20 lg:rounded-xl lg:text-3xl"
-                    onClick={startGame}
-                  >
-                    <Flag className="lg:size-8" /> เริ่มเกมถัดไป
-                  </Button>
-                </>
-              )}
-            </div>
-          </div>
-        )}
-
         {/* โชว์การ์ดคำถามตอน "playing" (เล่นอยู่) และ "finished" (ให้เห็นเลือนรางหลัง modal สรุปผล) เท่านั้น
-            ไม่ใช่ตอน "jigsaw"/"jigsawDone" — ไม่งั้นการ์ดข้อสุดท้ายค้างโผล่ใต้การ์ดนับถอยหลัง */}
+            */}
         {(phase === "playing" || phase === "finished") && current && (
           <div className="flex min-h-0 flex-1 gap-2 sm:gap-3 lg:gap-5">
             {/* key ตามข้อ: เปลี่ยนข้อทีไรการ์ดคำถามเลื่อนเข้าแล้วเด้งใหม่ · ซ้าย = โจทย์ (วิดีโอ/รูป/ข้อความ) ขวา = ตัวเลือกเรียงแนวตั้ง */}
@@ -872,7 +673,7 @@ export function PlayPage() {
           </div>
         </div>
       )}
-
+      {/* โชว์ modal/confetti เฉพาะตอนอยู่ phase "finished" */}
       {/* summary ไม่เคลียร์ทันทีตอนจิ๊กซอเป็นเกมที่สอง (เอาไว้ให้หน้าจิ๊กซอขึ้น pass/fail ต่อได้) — โชว์ modal/confetti นี้เฉพาะตอนยังอยู่ phase "finished" จริง ๆ */}
       {phase === "finished" && summary && <Confetti />}
 
@@ -976,8 +777,7 @@ export function PlayPage() {
               <p className="mt-4 text-center text-base font-medium text-f1-mute lg:mt-6 lg:text-2xl">ผ่านแล้ว — จอจะไปต่อเอง</p>
             )}
 
-            {/* จิ๊กซอเป็นเกมที่สอง (ปิดท้าย) → ไม่ต้องมีปุ่มตรงนี้ จะขึ้นนับถอยหลังต่อเอง (ดู finish()) */}
-            {!embedded && !jigsawIsSecondGame && (
+            {!embedded && (
               <div className="f1-rise-in mt-5 flex justify-center [animation-delay:900ms] lg:mt-8">
                 <Button className="f1-press h-12 bg-f1-brand px-6 text-lg text-f1-on-brand hover:bg-f1-brand-dark lg:h-16 lg:rounded-xl lg:px-10 lg:text-2xl" onClick={goHome}>
                   <Home className="lg:size-7" /> กลับไปหน้าหลัก

@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Film, FolderOpen, Palette, TriangleAlert, Wrench } from "lucide-react";
+import { ArrowDown, ArrowUp, Film, FolderOpen, Palette, Timer, TriangleAlert, Wrench } from "lucide-react";
 import { useNavigate } from "react-router";
 import { F1Header } from "../components/F1Header";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
-import type { AnswerOption, MatchPair, PromptType, Theme } from "../types/theme";
+import type { AnswerOption, MatchPair, PromptType, Theme, TimerVideoSlot } from "../types/theme";
 import { applyBrandColor, applyCachedBrandColor, BRAND_PRESETS, DEFAULT_BRAND_COLOR, normalizeHex } from "../utils/brandColor";
 import { fileToUploadableImage } from "../utils/image";
 import {
@@ -27,6 +27,16 @@ import {
 } from "../utils/gameStore";
 import { inspectVideo } from "../utils/videoCheck";
 import { canConvertVideo, ConvertCanceled, convertForPi, convertUnavailableReason, formatMB } from "../utils/videoConvert";
+
+// ช่อง VDO ของเกมจับเวลา (/timed) เรียงตามลำดับที่ผู้เล่นเจอ
+const TIMER_VIDEO_FIELDS: { slot: TimerVideoSlot; title: string }[] = [
+  { slot: "beforeIntro", title: "VDO สอนก่อนรอบ BEFORE (เล่นก่อนขึ้นปุ่มเริ่มจับเวลา)" },
+  { slot: "afterIntro", title: "VDO สอนก่อนรอบ AFTER" },
+  { slot: "ok", title: "VDO เมื่อกล้องตรวจได้ OK" },
+  { slot: "ng", title: "VDO เมื่อกล้องตรวจได้ NG / ไม่ตอบ (แล้วให้ทำรอบนั้นใหม่)" },
+  { slot: "summaryFaster", title: "VDO สรุปผล เมื่อ AFTER เร็วขึ้น" },
+  { slot: "summarySlower", title: "VDO สรุปผล เมื่อ AFTER ไม่เร็วขึ้น" },
+];
 
 const MIN_PAIRS = 2;
 const MIN_ANSWERS = 2;
@@ -590,7 +600,7 @@ export function EditPage() {
         )}
 
         <div className="grid gap-3 rounded-sm border-2 border-f1-line bg-white/90 p-4 sm:grid-cols-2">
-          <label className="space-y-1 text-sm text-zinc-700">
+          <label className="space-y-1 text-sm text-zinc-700 sm:col-span-2">
             <span>ชื่อเกม</span>
             <Input
               value={game.name}
@@ -598,47 +608,6 @@ export function EditPage() {
               className="border-[#8B8B95] bg-white text-f1-ink"
             />
           </label>
-          <label className="space-y-1 text-sm text-zinc-700">
-            <span>เวลาต่อจิ๊กซอ (วินาที, 0 = ข้ามเฟสนี้)</span>
-            <Input
-              type="number"
-              min={0}
-              value={game.jigsawTimeLimitSeconds}
-              onChange={(e) =>
-                setGame({ ...game, jigsawTimeLimitSeconds: Math.max(0, Number(e.target.value) || 0) })
-              }
-              className="border-[#8B8B95] bg-white text-f1-ink"
-            />
-            <span className="block text-xs text-f1-mute">
-              {game.firstGame === "quiz"
-                ? "นับถอยหลังปิดท้าย หลังตอบคำถามจบแล้ว (เล่นเกมจิ๊กซอจริงนอกเว็บ)"
-                : "กดเริ่มเกมแล้วนับถอยหลังช่วงนี้ก่อน (เล่นเกมจิ๊กซอจริงนอกเว็บ) ค่อยเข้าเกมตอบคำถาม"}
-            </span>
-          </label>
-          <div className="space-y-1 text-sm text-zinc-700 sm:col-span-2">
-            <span>เกมไหนเล่นก่อน</span>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => setGame({ ...game, firstGame: "jigsaw" })}
-                className={`f1-font-display rounded-sm border px-3 py-1.5 text-xs font-medium ${
-                  game.firstGame === "jigsaw" ? "border-f1-brand bg-f1-brand text-f1-on-brand" : "border-f1-line bg-white text-zinc-700"
-                }`}
-              >
-                จิ๊กซอก่อน แล้วค่อยตอบคำถาม
-              </button>
-              <button
-                type="button"
-                onClick={() => setGame({ ...game, firstGame: "quiz" })}
-                className={`f1-font-display rounded-sm border px-3 py-1.5 text-xs font-medium ${
-                  game.firstGame === "quiz" ? "border-f1-brand bg-f1-brand text-f1-on-brand" : "border-f1-line bg-white text-zinc-700"
-                }`}
-              >
-                ตอบคำถามก่อน แล้วค่อยต่อจิ๊กซอ
-              </button>
-            </div>
-            <span className="block text-xs text-f1-mute">ใช้ไม่ได้ถ้าเวลาต่อจิ๊กซอ = 0 (ข้ามเฟสจิ๊กซอไปเลยทุกกรณี)</span>
-          </div>
           <div className="space-y-2 text-sm text-zinc-700 sm:col-span-2">
             <span className="flex items-center gap-1.5">
               <Palette className="size-4 text-f1-brand-ink" /> สีธีม
@@ -846,6 +815,50 @@ export function EditPage() {
         >
           + เพิ่มข้อ
         </Button>
+
+        {/* เกมที่ 2 บนจอ Station: /I-DOJO/timed — ค่าตั้งเก็บใน JSON ก้อนเดียวกับชุดคำถาม บันทึกด้วยปุ่มอัปโหลดด้านล่าง */}
+        <div className="space-y-3 rounded-sm border-2 border-f1-line bg-white/90 p-4">
+          <h2 className="f1-font-display flex items-center gap-1.5 text-sm font-bold text-f1-ink">
+            <Timer className="size-4 text-f1-brand-ink" /> เกมจับเวลา BEFORE / AFTER (/I-DOJO/timed)
+          </h2>
+          <p className="text-xs text-f1-mute">
+            จับเวลา 2 รอบ · กด "เสร็จ" แล้วสั่งกล้องถ่ายรูปตรวจทุกรอบ — ได้ OK ไปต่อ, ได้ NG / ไม่ตอบ ต้องทำรอบนั้นใหม่ ·
+            ตั้งขา trigger / OK / NG ของกล้องที่หน้า{" "}
+            <a href={`${import.meta.env.BASE_URL}gpio`} className="font-medium text-f1-brand-ink underline">
+              GPIO
+            </a>{" "}
+            · VDO ช่องไหนไม่ใส่ = ข้ามช่วงนั้น
+          </p>
+          <label
+            className={`flex cursor-pointer items-start gap-2 rounded-sm border-2 p-3 text-sm ${
+              game.timer.bypassCamera ? "border-f1-wrong bg-f1-bad-bg text-f1-bad" : "border-f1-line bg-white text-zinc-700"
+            }`}
+          >
+            <input
+              type="checkbox"
+              className="mt-0.5 size-4"
+              checked={game.timer.bypassCamera}
+              onChange={(e) => setGame({ ...game, timer: { ...game.timer, bypassCamera: e.target.checked } })}
+            />
+            <span>
+              <span className="font-bold">ข้ามผลกล้อง (bypass)</span> — ยังสั่งถ่ายรูปและแสดงผลจริง แต่ได้ OK / NG / ไม่ตอบ ก็ถือว่าผ่านรอบนั้น
+              {game.timer.bypassCamera && (
+                <span className="mt-1 flex items-center gap-1 text-xs font-bold">
+                  <TriangleAlert className="size-3.5" /> เปิดอยู่: ผู้เล่นผ่านได้โดยไม่ต้องได้ OK — ปิดเมื่อ hardware แยก OK/NG ได้แล้ว
+                </span>
+              )}
+            </span>
+          </label>
+          {TIMER_VIDEO_FIELDS.map(({ slot, title }) => (
+            <VideoField
+              key={slot}
+              title={title}
+              video={game.timer.videos[slot]}
+              onVideo={(v) => setGame((g) => (g ? { ...g, timer: { ...g.timer, videos: { ...g.timer.videos, [slot]: v } } } : g))}
+              onUpload={handleUploadVideo}
+            />
+          ))}
+        </div>
 
         <div className="space-y-3 rounded-sm border-2 border-f1-line bg-white/90 p-4">
           <h2 className="f1-font-display text-sm font-bold text-f1-ink">Import / Export JSON</h2>

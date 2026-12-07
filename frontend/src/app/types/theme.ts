@@ -23,13 +23,19 @@ export interface MatchPair {
 export interface Theme {
   id: string;
   name: string;
-  // เกมจิ๊กซอ (นอกเว็บ) นับถอยหลังเฉย ๆ · 0 = ข้ามเฟสนี้ไปเลย
-  jigsawTimeLimitSeconds: number;
-  // เกมไหนเล่นก่อน: "jigsaw" = จิ๊กซอก่อนแล้วค่อยเข้าเกมนี้ (เดิม) · "quiz" = เกมนี้ก่อนแล้วค่อยนับถอยหลังจิ๊กซอปิดท้าย
-  firstGame: "jigsaw" | "quiz";
-  // เกมตอบคำถามไม่จำกัดเวลา ผ่านเสมอ — JSON เก่าที่ยังมี timeLimitSeconds / passPercent ถูกละไว้ตอนอ่าน
+  // เกมตอบคำถามไม่จำกัดเวลา ผ่านเสมอ — JSON เก่าที่ยังมี timeLimitSeconds / passPercent / jigsawTimeLimitSeconds / firstGame ถูกละไว้ตอนอ่าน
   brandColor?: string; // สีธีมหลัก (#rrggbb) — ไม่มี = ขาวดำ
   pairs: MatchPair[];
+  timer: TimerSettings; // ค่าตั้งของเกมจับเวลา BEFORE/AFTER (/timed) — เก็บใน JSON ก้อนเดียวกับชุดคำถาม
   createdAt: number;
   updatedAt: number;
+}
+
+// ช่อง VDO ของเกมจับเวลา (/timed) — ไม่ใส่ = ข้ามช่วงนั้น
+export type TimerVideoSlot = "beforeIntro" | "afterIntro" | "ok" | "ng" | "summaryFaster" | "summarySlower";
+
+export interface TimerSettings {
+  // hardware ยังแยก OK/NG ไม่ได้ → ยังสั่งกล้องถ่ายและแสดงผลจริง แต่ผลไหนก็ถือว่าผ่านรอบนั้น
+  bypassCamera: boolean;
+  videos: Partial<Record<TimerVideoSlot, string>>;
 }

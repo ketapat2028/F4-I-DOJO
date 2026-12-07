@@ -1,5 +1,5 @@
 import { applyBrandColor, normalizeHex } from "./brandColor";
-import type { AnswerOption, MatchPair, PromptType, Theme } from "../types/theme";
+import type { AnswerOption, MatchPair, PromptType, Theme, TimerSettings, TimerVideoSlot } from "../types/theme";
 
 // key เดิมตอนยังเก็บใน localStorage — เหลือไว้อ่านเพื่อย้ายข้อมูลขึ้น server เท่านั้น (readLegacyLocalGame)
 export const PAIRS_KEY = "f1-dojo-pairs-v4-click-match";
@@ -7,8 +7,6 @@ const META_KEY = "idojo.f1.meta.v4";
 const DEFAULT_NAME = "I-DOJO - PIT 4 5S";
 // ชื่อตัวอย่างเดิมที่ยังค้างใน DB — อ่านแล้วแทนด้วยชื่อใหม่ (บันทึกจาก editor ครั้งถัดไปจะเขียนชื่อใหม่ลง DB)
 const LEGACY_NAMES = ["DOJO · F1 RACING RED", "I-DOJO - PIT 5 DOMINO IMPACT"];
-// เกมจิ๊กซอนอกเว็บ (เฟสก่อนเข้าเกมนี้) ไม่ตั้งไว้เป็นค่าเริ่มต้น = ข้ามเฟสนี้เหมือนเกม flow เดิม
-const DEFAULT_JIGSAW_TIME = 0;
 // ข้อแบบเก่า (ไม่มีช่อง correct) แปลงเป็นเลือกตอบ: คำตอบเดิม = ตัวถูก + ตัวลวงจากข้ออื่นอีกไม่เกินเท่านี้
 const LEGACY_DISTRACTORS = 3;
 
@@ -255,11 +253,28 @@ export class NoGameError extends Error {
 function toPayload(game: Theme) {
   return {
     name: game.name,
-    jigsawTimeLimitSeconds: game.jigsawTimeLimitSeconds,
-    firstGame: game.firstGame,
     brandColor: game.brandColor,
     pairs: game.pairs.map(toSpecRecord),
+    timer: game.timer,
   };
+}
+
+export const TIMER_VIDEO_SLOTS: TimerVideoSlot[] = ["beforeIntro", "afterIntro", "ok", "ng", "summaryFaster", "summarySlower"];
+
+export function emptyTimer(): TimerSettings {
+  return { bypassCamera: false, videos: {} };
+}
+
+// ค่าตั้งเกมจับเวลา: ไม่มี / ผิดรูป → ค่าว่าง (ไม่มี VDO, ไม่ bypass)
+function readTimer(raw: unknown): TimerSettings {
+  const t = isObject(raw) ? raw : {};
+  const v = isObject(t.videos) ? t.videos : {};
+  const videos: TimerSettings["videos"] = {};
+  for (const slot of TIMER_VIDEO_SLOTS) {
+    const url = v[slot];
+    if (typeof url === "string" && url) videos[slot] = url;
+  }
+  return { bypassCamera: t.bypassCamera === true, videos };
 }
 
 function fromPayload(data: unknown): Theme {
@@ -267,12 +282,9 @@ function fromPayload(data: unknown): Theme {
   return {
     id: "f1-board",
     name: typeof m.name === "string" && m.name && !LEGACY_NAMES.includes(m.name) ? m.name : DEFAULT_NAME,
-    jigsawTimeLimitSeconds: Number.isFinite(m.jigsawTimeLimitSeconds)
-      ? Math.max(0, m.jigsawTimeLimitSeconds as number)
-      : DEFAULT_JIGSAW_TIME,
-    firstGame: m.firstGame === "quiz" ? "quiz" : "jigsaw",
     brandColor: normalizeHex(m.brandColor) ?? undefined,
     pairs: recordsToPairs(data),
+    timer: readTimer(m.timer),
     createdAt: 0,
     updatedAt: 0,
   };

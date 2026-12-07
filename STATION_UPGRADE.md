@@ -249,6 +249,7 @@ cd frontend && npm install --save-exact mediabunny@1.62.1
 - ใช้ Chrome/Edge บน PC เท่านั้น ไม่แปลงบน Pi (ช้ามาก)
 
 ## 8. อื่น ๆ ที่แก้ระหว่างทาง
+- (2026-12-07) จิ๊กซอนับถอยหลังถูกลบออกจาก `PlayPage` · เกมที่ 2 คือหน้า `/timed` (จับเวลา BEFORE/AFTER + กล้องตรวจ OK/NG ผ่าน `backend/gpio.js` + VDO 6 ช่องใน game JSON `timer`) ตั้งเป็นกิจกรรมที่ 2 ของ Station · VDO เต็มจอใช้ `components/QuestionVideo.tsx` (มี "กำลังโหลด VDO…") — เกมปลายทางที่ไม่มีกล้องไม่ต้องยก `/timed` ไป
 - `frontend/src/vite-env.d.ts` = `/// <reference types="vite/client" />` (แก้ error `import.meta.env`)
 - `main.tsx` → `import App from "./app/App"` (ไม่ใส่ `.tsx`)
 - → `npx tsc --noEmit -p frontend` ต้องไม่มี error

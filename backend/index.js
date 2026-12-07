@@ -146,7 +146,7 @@ async function initDB() {
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     )
   `);
-  // ชุดคำถามของเกม (มีชุดเดียว) — data = { name, jigsawTimeLimitSeconds, firstGame, brandColor?, pairs: [SpecRecord] }
+  // ชุดคำถามของเกม (มีชุดเดียว) — data = { name, brandColor?, pairs: [SpecRecord], timer: { bypassCamera, videos } }
   await query(`
     CREATE TABLE IF NOT EXISTS game (
       singleton  TINYINT UNSIGNED NOT NULL DEFAULT 1 PRIMARY KEY,
@@ -259,24 +259,33 @@ app.get('/api/game', async (req, res) => {
   }
 });
 
+// ค่าตั้งเกมจับเวลา BEFORE/AFTER (/timed): VDO แต่ละช่วง + สวิตช์ข้ามผลกล้อง
+// URL ของ VDO: ปกติเป็น /I-DOJO/api/videos/<file> จากการอัปโหลด — editor ให้วางลิงก์เองได้เหมือนช่อง VDO ของคำถาม
+const TIMER_VIDEO_SLOTS = ['beforeIntro', 'afterIntro', 'ok', 'ng', 'summaryFaster', 'summarySlower'];
+const TIMER_VIDEO_URL = /^(\/|https?:\/\/)\S{1,2000}$/;
+function sanitizeTimer(raw) {
+  const t = raw && typeof raw === 'object' ? raw : {};
+  const v = t.videos && typeof t.videos === 'object' ? t.videos : {};
+  const videos = {};
+  for (const slot of TIMER_VIDEO_SLOTS) {
+    if (typeof v[slot] === 'string' && TIMER_VIDEO_URL.test(v[slot])) videos[slot] = v[slot];
+  }
+  return { bypassCamera: t.bypassCamera === true, videos };
+}
+
 app.put('/api/game', async (req, res) => {
-  const { name, jigsawTimeLimitSeconds, firstGame, timeLimitSeconds, passPercent, brandColor, pairs } = req.body || {};
+  const { name, brandColor, pairs, timer } = req.body || {};
   if (!Array.isArray(pairs) || pairs.length < 2) {
     return res.status(400).json({ error: 'ต้องมีอย่างน้อย 2 คู่' });
   }
   try {
+    // (จิ๊กซอ / จำกัดเวลา / เกณฑ์ผ่าน ถูกลบออกแล้ว — field เก่าที่ส่งมาจะไม่ถูกเก็บ)
     const json = JSON.stringify({
       name: typeof name === 'string' ? name : '',
-      // เกมจิ๊กซอนอกเว็บ นับถอยหลังเฉย ๆ · 0 = ข้ามเฟสนี้
-      jigsawTimeLimitSeconds: Number.isFinite(jigsawTimeLimitSeconds) ? Math.max(0, jigsawTimeLimitSeconds) : 0,
-      // เกมไหนเล่นก่อน: จิ๊กซอก่อน (เดิม) หรือเกมนี้ก่อนแล้วจิ๊กซอปิดท้าย
-      firstGame: firstGame === 'quiz' ? 'quiz' : 'jigsaw',
-      timeLimitSeconds: Number.isFinite(timeLimitSeconds) ? Math.max(0, timeLimitSeconds) : 0,
-      // เกณฑ์ผ่าน (% ของจำนวนข้อ) — ไม่ส่งมา frontend ใช้ค่าเริ่มต้น 70
-      ...(Number.isFinite(passPercent) ? { passPercent: Math.min(100, Math.max(1, Math.round(passPercent))) } : {}),
       // สีธีมหลักที่ผู้ดูแลเลือก (#rrggbb) — ไม่ส่งมา = ขาวดำ
       ...(typeof brandColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(brandColor) ? { brandColor: brandColor.toLowerCase() } : {}),
       pairs,
+      timer: sanitizeTimer(timer),
     });
     await query(
       `INSERT INTO game (singleton, data) VALUES (1, ?)

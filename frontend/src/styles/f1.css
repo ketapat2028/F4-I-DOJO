@@ -109,14 +109,6 @@ html.f1-play-scale {
   transition-duration: 0.08s;
 }
 
-@keyframes f1-blink {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.35; }
-}
-.f1-timer-blink {
-  animation: f1-blink 0.9s ease-in-out infinite;
-}
-
 /* การ์ด/กล่องเด้งเข้า */
 @keyframes f1-pop-in-spring {
   0% { opacity: 0; transform: scale(0.8) translateY(1.5rem); }
@@ -455,7 +447,6 @@ html.f1-play-scale {
 @media (prefers-reduced-motion: reduce) {
   .f1-correct-bounce,
   .f1-shake,
-  .f1-timer-blink,
   .f1-glow,
   .f1-pop-in-spring,
   .f1-q-enter,
@@ -491,8 +482,7 @@ html.f1-play-scale {
 /* ระหว่าง VDO กำลังเล่น (PlayPage ใส่ html.f1-video-playing): หยุดแอนิเมชันที่วนไม่หยุด
    ให้ CPU/GPU ของ Pi 4 เหลือไว้ถอดรหัส VDO เต็มที่ */
 html.f1-video-playing .f1-glow,
-html.f1-video-playing .f1-glow::after,
-html.f1-video-playing .f1-timer-blink {
+html.f1-video-playing .f1-glow::after {
   animation-play-state: paused;
 }
 
@@ -512,7 +502,6 @@ html.f1-lite .f1-icon-pop,
 html.f1-lite .f1-bump,
 html.f1-lite .f1-dot-pop,
 html.f1-lite .f1-glow,
-html.f1-lite .f1-timer-blink,
 html.f1-lite .f1-video-spin,
 html.f1-lite .f1-glow::after {
   animation: none;
