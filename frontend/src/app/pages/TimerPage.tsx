@@ -28,6 +28,7 @@ type Stage =
   | { kind: "ready"; round: Round; retry: boolean }
   | { kind: "countdown"; round: Round; n: number }
   | { kind: "running"; round: Round }
+  | { kind: "handsOff"; round: Round; ms: number; n: number }
   | { kind: "inspecting"; round: Round; ms: number }
   | { kind: "result"; round: Round; ms: number; check: CameraCheck; passed: boolean }
   | { kind: "summary"; videoDone: boolean };
@@ -36,6 +37,7 @@ const ACK_TIMEOUT_MS = 10_000;
 // อัปเดตตัวเลขทุก 0.1 วิ (ไม่ใช้ requestAnimationFrame — เบากว่าบน Pi 4) เวลาจริงคิดจาก performance.now()
 const TICK_MS = 100;
 // กดเริ่มจับเวลา → นับถอยหลัง 3 2 1 (ทีละ 1 วิ) แล้วนาฬิกาค่อยเดิน ให้ผู้เล่นเตรียมตัวที่สถานี
+// กด "เสร็จ" (เวลาหยุดแล้ว) → นับ 3 2 1 อีกรอบให้เอามือออกจากงานก่อนสั่งกล้องถ่าย ไม่งั้นมือบัง
 const COUNTDOWN_FROM = 3;
 const COUNTDOWN_STEP_MS = 1000;
 // ไม่มี VDO ผล OK/NG → โชว์ป้ายผลไว้เท่านี้แล้วไปต่อเอง
@@ -171,12 +173,13 @@ export function TimerPage() {
 
   // นับถอยหลัง: ลดทีละ 1 · ครบแล้วเริ่มเดินนาฬิกา (เปลี่ยน stage กลางทาง → cleanup ยกเลิก timer เอง)
   useEffect(() => {
-    if (stage.kind !== "countdown") return;
-    const { round, n } = stage;
-    const t = window.setTimeout(
-      () => (n > 1 ? setStage({ kind: "countdown", round, n: n - 1 }) : start(round)),
-      COUNTDOWN_STEP_MS,
-    );
+    if (stage.kind !== "countdown" && stage.kind !== "handsOff") return;
+    const cur = stage;
+    const t = window.setTimeout(() => {
+      if (cur.n > 1) setStage({ ...cur, n: cur.n - 1 });
+      else if (cur.kind === "countdown") start(cur.round);
+      else runInspect(cur.round, cur.ms);
+    }, COUNTDOWN_STEP_MS);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stage]);
@@ -244,7 +247,13 @@ export function TimerPage() {
 
   function stop() {
     if (stage.kind !== "running") return;
-    runInspect(stage.round, performance.now() - startRef.current);
+    handsOff(stage.round, performance.now() - startRef.current);
+  }
+
+  // นับ 3 2 1 ให้เอามือออกก่อนถ่าย (ทั้งหลังกด "เสร็จ" และตอนกด "ตรวจใหม่")
+  function handsOff(round: Round, ms: number) {
+    tokenRef.current++;
+    setStage({ kind: "handsOff", round, ms, n: COUNTDOWN_FROM });
   }
 
   // จบช่วงแสดงผลกล้อง (VDO จบ หรือครบเวลาโชว์ป้าย)
@@ -315,7 +324,7 @@ export function TimerPage() {
 
   // โหลด VDO ที่น่าจะได้เล่นถัดไปไว้ก่อน (Chromium บน Pi ถอดรหัสด้วย CPU เริ่มเล่นช้า)
   const preloadSrc =
-    stage.kind === "countdown" || stage.kind === "running" || stage.kind === "inspecting"
+    stage.kind === "countdown" || stage.kind === "running" || stage.kind === "handsOff" || stage.kind === "inspecting"
       ? videos[OK_SLOT[stage.round]]
       : stage.kind === "ready" && stage.round === "before"
         ? videos.afterIntro
@@ -339,6 +348,8 @@ export function TimerPage() {
             ? `เตรียมตัว — รอบ ${LABEL[stage.round]} กำลังจะเริ่ม`
             : stage.kind === "running"
             ? "ทำกิจกรรมให้เสร็จ แล้วกด “เสร็จ”"
+            : stage.kind === "handsOff"
+            ? "เอามือออกจากงาน — กำลังจะถ่ายรูปตรวจ"
             : stage.kind === "inspecting"
               ? "กำลังถ่ายรูปตรวจงาน…"
               : stage.kind === "result"
@@ -378,7 +389,7 @@ export function TimerPage() {
               const value =
                 stage.kind === "running" && stage.round === r.id
                   ? now - startRef.current
-                  : (stage.kind === "inspecting" || stage.kind === "result") && stage.round === r.id
+                  : (stage.kind === "handsOff" || stage.kind === "inspecting" || stage.kind === "result") && stage.round === r.id
                     ? stage.ms
                     : times[r.id];
               const active = activeRound === r.id && stage.kind !== "summary";
@@ -468,7 +479,7 @@ export function TimerPage() {
                 <div className="flex flex-wrap justify-center gap-2 lg:gap-4">
                   <Button
                     className="f1-press h-12 bg-f1-brand px-6 text-lg text-f1-on-brand hover:bg-f1-brand-dark lg:h-16 lg:rounded-xl lg:px-10 lg:text-2xl"
-                    onClick={() => runInspect(stage.round, stage.ms)}
+                    onClick={() => handsOff(stage.round, stage.ms)}
                   >
                     <Camera className="lg:size-7" /> ตรวจใหม่
                   </Button>
@@ -552,8 +563,9 @@ export function TimerPage() {
       </main>
       {summaryShown && diff > 0 && <Confetti />}
 
-      {stage.kind === "countdown" && (
+      {(stage.kind === "countdown" || stage.kind === "handsOff") && (
         // นับถอยหลังเต็มจอ ตัวเลขใหญ่ให้เห็นจากสถานี · key={n} ให้ animation เด้งใหม่ทุกเลข
+        // (key ของกล่องแยกตาม kind → นับก่อนเริ่มกับนับก่อนถ่ายเฟดเข้าใหม่แต่ละครั้ง)
         <div
           className={cn(
             "f1-fade-in fixed inset-0 z-50 flex flex-col items-center justify-center gap-4 bg-black/90 lg:gap-8",
@@ -562,10 +574,16 @@ export function TimerPage() {
           role="dialog"
           aria-modal="true"
           aria-live="assertive"
+          key={stage.kind}
         >
-          <p className="f1-font-display text-2xl font-bold tracking-widest text-white/80 lg:text-5xl">
-            {LABEL[stage.round]} • เตรียมตัว
+          <p className="f1-font-display text-center text-2xl font-bold tracking-widest text-white/80 lg:text-5xl">
+            {LABEL[stage.round]} • {stage.kind === "countdown" ? "เตรียมตัว" : "เตรียมตรวจคำตอบ"}
           </p>
+          {stage.kind === "handsOff" && (
+            <p className="f1-font-display flex items-center gap-3 text-center text-3xl font-black text-white lg:gap-5 lg:text-6xl">
+              <Camera className="size-8 lg:size-16" /> เอามือออกจากงาน
+            </p>
+          )}
           <p
             key={stage.n}
             className="f1-font-display f1-pop-in-spring text-[10rem] leading-none font-black text-white tabular-nums lg:text-[22rem]"
