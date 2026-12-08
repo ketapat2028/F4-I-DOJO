@@ -32,7 +32,15 @@ export interface Theme {
 }
 
 // ช่อง VDO ของเกมจับเวลา (/timed) — ไม่ใส่ = ข้ามช่วงนั้น
-export type TimerVideoSlot = "beforeIntro" | "afterIntro" | "ok" | "ng" | "summaryFaster" | "summarySlower";
+export type TimerVideoSlot =
+  | "beforeIntro"
+  | "afterIntro"
+  | "okBefore"
+  | "okAfter"
+  | "ngBefore"
+  | "ngAfter"
+  | "summaryFaster"
+  | "summarySlower";
 
 export interface TimerSettings {
   // hardware ยังแยก OK/NG ไม่ได้ → ยังสั่งกล้องถ่ายและแสดงผลจริง แต่ผลไหนก็ถือว่าผ่านรอบนั้น

@@ -46,6 +46,8 @@ const ROUNDS: { id: Round; label: string; sub: string }[] = [
 ];
 const LABEL: Record<Round, string> = { before: "BEFORE", after: "AFTER" };
 const INTRO_SLOT: Record<Round, TimerVideoSlot> = { before: "beforeIntro", after: "afterIntro" };
+const OK_SLOT: Record<Round, TimerVideoSlot> = { before: "okBefore", after: "okAfter" };
+const NG_SLOT: Record<Round, TimerVideoSlot> = { before: "ngBefore", after: "ngAfter" };
 const CHECK_TEXT: Record<CheckResult, string> = {
   OK: "OK",
   NG: "NG",
@@ -195,7 +197,7 @@ export function TimerPage() {
   // ผลกล้องที่ไม่มี VDO ให้เล่น → โชว์ป้ายแป๊บนึงแล้วไปต่อเอง (ERROR ที่ไม่ได้ bypass รอผู้เล่นกดเอง)
   // ตรวจไม่ได้ (ERROR) และไม่ได้ bypass → ไม่ใช่ผลจากกล้อง: ไม่เล่น VDO NG ไม่บังคับจับใหม่ รอกด "ตรวจใหม่"
   const waitRetryInspect = stage.kind === "result" && !stage.passed && stage.check.result === "ERROR";
-  const resultVideo = stage.kind === "result" && !waitRetryInspect ? videos[stage.passed ? "ok" : "ng"] : undefined;
+  const resultVideo = stage.kind === "result" && !waitRetryInspect ? videos[(stage.passed ? OK_SLOT : NG_SLOT)[stage.round]] : undefined;
   const resultAutoNext = stage.kind === "result" && !waitRetryInspect && !resultVideo;
   useEffect(() => {
     if (!resultAutoNext) return;
@@ -298,7 +300,7 @@ export function TimerPage() {
   // โหลด VDO ที่น่าจะได้เล่นถัดไปไว้ก่อน (Chromium บน Pi ถอดรหัสด้วย CPU เริ่มเล่นช้า)
   const preloadSrc =
     stage.kind === "running" || stage.kind === "inspecting"
-      ? videos.ok
+      ? videos[OK_SLOT[stage.round]]
       : stage.kind === "ready" && stage.round === "before"
         ? videos.afterIntro
         : stage.kind === "ready" && stage.round === "after"

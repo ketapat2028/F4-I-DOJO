@@ -261,7 +261,7 @@ app.get('/api/game', async (req, res) => {
 
 // ค่าตั้งเกมจับเวลา BEFORE/AFTER (/timed): VDO แต่ละช่วง + สวิตช์ข้ามผลกล้อง
 // URL ของ VDO: ปกติเป็น /I-DOJO/api/videos/<file> จากการอัปโหลด — editor ให้วางลิงก์เองได้เหมือนช่อง VDO ของคำถาม
-const TIMER_VIDEO_SLOTS = ['beforeIntro', 'afterIntro', 'ok', 'ng', 'summaryFaster', 'summarySlower'];
+const TIMER_VIDEO_SLOTS = ['beforeIntro', 'afterIntro', 'okBefore', 'okAfter', 'ngBefore', 'ngAfter', 'summaryFaster', 'summarySlower'];
 const TIMER_VIDEO_URL = /^(\/|https?:\/\/)\S{1,2000}$/;
 function sanitizeTimer(raw) {
   const t = raw && typeof raw === 'object' ? raw : {};

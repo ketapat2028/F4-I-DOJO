@@ -259,7 +259,21 @@ function toPayload(game: Theme) {
   };
 }
 
-export const TIMER_VIDEO_SLOTS: TimerVideoSlot[] = ["beforeIntro", "afterIntro", "ok", "ng", "summaryFaster", "summarySlower"];
+export const TIMER_VIDEO_SLOTS: TimerVideoSlot[] = [
+  "beforeIntro",
+  "afterIntro",
+  "okBefore",
+  "okAfter",
+  "ngBefore",
+  "ngAfter",
+  "summaryFaster",
+  "summarySlower",
+];
+// JSON เก่ามีช่อง ok / ng ช่องเดียวใช้ทั้งสองรอบ → อ่านแล้วใส่ให้รอบที่ยังว่าง (บันทึกครั้งถัดไปจะเป็นแบบแยกรอบ)
+const LEGACY_TIMER_SLOTS: [string, TimerVideoSlot[]][] = [
+  ["ok", ["okBefore", "okAfter"]],
+  ["ng", ["ngBefore", "ngAfter"]],
+];
 
 export function emptyTimer(): TimerSettings {
   return { bypassCamera: false, videos: {} };
@@ -273,6 +287,11 @@ function readTimer(raw: unknown): TimerSettings {
   for (const slot of TIMER_VIDEO_SLOTS) {
     const url = v[slot];
     if (typeof url === "string" && url) videos[slot] = url;
+  }
+  for (const [legacy, slots] of LEGACY_TIMER_SLOTS) {
+    const url = v[legacy];
+    if (typeof url !== "string" || !url) continue;
+    for (const slot of slots) videos[slot] ??= url;
   }
   return { bypassCamera: t.bypassCamera === true, videos };
 }

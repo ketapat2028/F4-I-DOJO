@@ -32,8 +32,10 @@ import { canConvertVideo, ConvertCanceled, convertForPi, convertUnavailableReaso
 const TIMER_VIDEO_FIELDS: { slot: TimerVideoSlot; title: string }[] = [
   { slot: "beforeIntro", title: "VDO สอนก่อนรอบ BEFORE (เล่นก่อนขึ้นปุ่มเริ่มจับเวลา)" },
   { slot: "afterIntro", title: "VDO สอนก่อนรอบ AFTER" },
-  { slot: "ok", title: "VDO เมื่อกล้องตรวจได้ OK" },
-  { slot: "ng", title: "VDO เมื่อกล้องตรวจได้ NG / ไม่ตอบ (แล้วให้ทำรอบนั้นใหม่)" },
+  { slot: "okBefore", title: "VDO เมื่อรอบ BEFORE ตรวจได้ OK" },
+  { slot: "ngBefore", title: "VDO เมื่อรอบ BEFORE ตรวจได้ NG / ไม่ตอบ (แล้วให้จับ BEFORE ใหม่)" },
+  { slot: "okAfter", title: "VDO เมื่อรอบ AFTER ตรวจได้ OK" },
+  { slot: "ngAfter", title: "VDO เมื่อรอบ AFTER ตรวจได้ NG / ไม่ตอบ (แล้วให้จับ AFTER ใหม่)" },
   { slot: "summaryFaster", title: "VDO สรุปผล เมื่อ AFTER เร็วขึ้น" },
   { slot: "summarySlower", title: "VDO สรุปผล เมื่อ AFTER ไม่เร็วขึ้น" },
 ];
