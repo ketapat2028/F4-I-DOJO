@@ -46,4 +46,5 @@ export interface TimerSettings {
   // hardware ยังแยก OK/NG ไม่ได้ → ยังสั่งกล้องถ่ายและแสดงผลจริง แต่ผลไหนก็ถือว่าผ่านรอบนั้น
   bypassCamera: boolean;
   videos: Partial<Record<TimerVideoSlot, string>>;
+  afterImage?: string; // รูปเฉลยที่โชว์ระหว่างรอบ AFTER (ตั้งแต่พร้อมเริ่มจนกด "เสร็จ") — ไม่ใส่ = ไม่โชว์
 }

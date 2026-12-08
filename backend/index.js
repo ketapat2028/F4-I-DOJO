@@ -270,7 +270,9 @@ function sanitizeTimer(raw) {
   for (const slot of TIMER_VIDEO_SLOTS) {
     if (typeof v[slot] === 'string' && TIMER_VIDEO_URL.test(v[slot])) videos[slot] = v[slot];
   }
-  return { bypassCamera: t.bypassCamera === true, videos };
+  // รูปเฉลยรอบ AFTER (URL รูปที่อัปโหลด /I-DOJO/api/images/<id> หรือลิงก์ https)
+  const afterImage = typeof t.afterImage === 'string' && TIMER_VIDEO_URL.test(t.afterImage) ? t.afterImage : undefined;
+  return { bypassCamera: t.bypassCamera === true, videos, ...(afterImage ? { afterImage } : {}) };
 }
 
 app.put('/api/game', async (req, res) => {

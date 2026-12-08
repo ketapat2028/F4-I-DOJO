@@ -59,7 +59,15 @@ interface SideFieldsProps {
   onUpload: (file: File) => Promise<string | undefined>;
 }
 
-function SideFields({ title, type, text, image, onType, onText, onImage, onUpload }: SideFieldsProps) {
+// เลือกรูป: ใส่ลิงก์หรืออัปโหลด + ตัวอย่าง + ลบรูป — ใช้ทั้งรูปในคำถาม/ตัวเลือก และรูปเฉลยรอบ AFTER ของ /timed
+interface ImageInputProps {
+  image?: string;
+  onImage: (v: string | undefined) => void;
+  onUpload: (file: File) => Promise<string | undefined>;
+  label?: string;
+}
+
+function ImageInput({ image, onImage, onUpload, label = "รูปภาพ (ใส่ลิงก์หรืออัปโหลด)" }: ImageInputProps) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [fileName, setFileName] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -70,6 +78,65 @@ function SideFields({ title, type, text, image, onType, onText, onImage, onUploa
     setUploading(false);
     if (url) onImage(url);
   }
+  return (
+    <div className="space-y-2 text-sm text-zinc-700">
+      <span>{label}</span>
+      <div className="flex flex-wrap items-center gap-3">
+        {image && (
+          <img src={image} alt="" className="h-16 w-24 rounded-sm border-2 border-f1-line bg-zinc-100 object-contain" />
+        )}
+        <Input
+          value={image && !image.startsWith("data:") ? image : ""}
+          onChange={(e) => onImage(e.target.value || undefined)}
+          placeholder={image?.startsWith("data:") ? "(ใช้รูปที่อัปโหลดอยู่)" : "วางลิงก์รูป https://..."}
+          className="w-60 border-[#8B8B95] bg-white text-f1-ink"
+        />
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          disabled={uploading}
+          onChange={(e) => {
+            const file = e.target.files?.[0] ?? null;
+            setFileName(file ? file.name : null);
+            handleUpload(file);
+            e.target.value = "";
+          }}
+        />
+        <Button
+          type="button"
+          size="sm"
+          disabled={uploading}
+          className="f1-font-display bg-f1-brand text-f1-on-brand hover:bg-f1-brand-dark"
+          onClick={() => fileRef.current?.click()}
+        >
+          <FolderOpen /> เลือกรูปจากเครื่อง
+        </Button>
+        <span className="max-w-48 truncate text-xs text-f1-mute" title={fileName ?? undefined}>
+          {uploading
+            ? "กำลังอัปโหลด..."
+            : fileName ?? (image ? "มีรูปอยู่แล้ว" : "ยังไม่ได้เลือกไฟล์")}
+        </span>
+        {image && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="text-f1-brand-ink hover:bg-f1-brand/10 hover:text-f1-brand-ink"
+            onClick={() => {
+              setFileName(null);
+              onImage(undefined);
+            }}
+          >
+            ลบรูป
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function SideFields({ title, type, text, image, onType, onText, onImage, onUpload }: SideFieldsProps) {
   const needsImage = type === "image" || type === "mixed";
   return (
     <div className="space-y-3 rounded-sm border border-f1-line bg-zinc-50 p-3">
@@ -92,62 +159,7 @@ function SideFields({ title, type, text, image, onType, onText, onImage, onUploa
         <span>{type === "image" ? "ข้อความกำกับภาพ (ไม่บังคับ แต่ใช้แสดงในรายการข้อผิด)" : "ข้อความ"}</span>
         <Input value={text} onChange={(e) => onText(e.target.value)} className="border-[#8B8B95] bg-white text-f1-ink" />
       </label>
-      {needsImage && (
-        <div className="space-y-2 text-sm text-zinc-700">
-          <span>รูปภาพ (ใส่ลิงก์หรืออัปโหลด)</span>
-          <div className="flex flex-wrap items-center gap-3">
-            {image && (
-              <img src={image} alt="" className="h-16 w-24 rounded-sm border-2 border-f1-line bg-zinc-100 object-contain" />
-            )}
-            <Input
-              value={image && !image.startsWith("data:") ? image : ""}
-              onChange={(e) => onImage(e.target.value || undefined)}
-              placeholder={image?.startsWith("data:") ? "(ใช้รูปที่อัปโหลดอยู่)" : "วางลิงก์รูป https://..."}
-              className="w-60 border-[#8B8B95] bg-white text-f1-ink"
-            />
-            <input
-              ref={fileRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              disabled={uploading}
-              onChange={(e) => {
-                const file = e.target.files?.[0] ?? null;
-                setFileName(file ? file.name : null);
-                handleUpload(file);
-                e.target.value = "";
-              }}
-            />
-            <Button
-              type="button"
-              size="sm"
-              disabled={uploading}
-              className="f1-font-display bg-f1-brand text-f1-on-brand hover:bg-f1-brand-dark"
-              onClick={() => fileRef.current?.click()}
-            >
-              <FolderOpen /> เลือกรูปจากเครื่อง
-            </Button>
-            <span className="max-w-48 truncate text-xs text-f1-mute" title={fileName ?? undefined}>
-              {uploading
-                ? "กำลังอัปโหลด..."
-                : fileName ?? (image ? "มีรูปอยู่แล้ว" : "ยังไม่ได้เลือกไฟล์")}
-            </span>
-            {image && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="text-f1-brand-ink hover:bg-f1-brand/10 hover:text-f1-brand-ink"
-                onClick={() => {
-                  setFileName(null);
-                  onImage(undefined);
-                }}
-              >
-                ลบรูป
-              </Button>
-            )}
-          </div>
-        </div>
-      )}
+      {needsImage && <ImageInput image={image} onImage={onImage} onUpload={onUpload} />}
     </div>
   );
 }
@@ -860,6 +872,16 @@ export function EditPage() {
               onUpload={handleUploadVideo}
             />
           ))}
+          <div className="space-y-2 rounded-sm border border-f1-line bg-zinc-50 p-3">
+            <p className="f1-font-display text-sm font-bold text-f1-ink">รูปเฉลยรอบ AFTER (ไม่บังคับ)</p>
+            <p className="text-xs text-f1-mute">โชว์คู่กับปุ่มจับเวลาตลอดรอบ AFTER ให้ผู้เล่นจัดตามรูป — ซ่อนตอนกด "เสร็จ"</p>
+            <ImageInput
+              label="รูป (ใส่ลิงก์หรืออัปโหลด)"
+              image={game.timer.afterImage}
+              onImage={(v) => setGame((g) => (g ? { ...g, timer: { ...g.timer, afterImage: v } } : g))}
+              onUpload={handleUploadImage}
+            />
+          </div>
         </div>
 
         <div className="space-y-3 rounded-sm border-2 border-f1-line bg-white/90 p-4">

@@ -139,6 +139,8 @@ export function TimerPage() {
       .then((t) => {
         if (!alive) return;
         setSettings(t);
+        // โหลดรูปเฉลยไว้ก่อน — เข้ารอบ AFTER แล้วรูปขึ้นทันที ไม่ค่อย ๆ โผล่
+        if (t.afterImage) new Image().src = t.afterImage;
         setStage(t.videos.beforeIntro ? { kind: "intro", round: "before" } : { kind: "ready", round: "before", retry: false });
       });
     return () => {
@@ -333,6 +335,12 @@ export function TimerPage() {
           : undefined;
 
   const activeRound = "round" in stage ? stage.round : null;
+  // รอบ AFTER (พร้อมเริ่ม → กด "เสร็จ") มีรูปเฉลย → แบ่งจอ 2 ฝั่ง: รูปซ้าย, การ์ด + ปุ่มขวา
+  // ปุ่มขนาดเท่าเดิมชิดล่างคอลัมน์ขวา — "เริ่ม" กับ "เสร็จ" อยู่ที่เดียวกัน ไม่ต้องเลื่อนจอ รูปไม่ทับปุ่ม
+  const afterImage = settings?.afterImage;
+  const split =
+    Boolean(afterImage) && activeRound === "after" && (stage.kind === "ready" || stage.kind === "countdown" || stage.kind === "running");
+  const compact = summaryShown || split;
   const subtitle =
     stage.kind === "loading"
       ? "กำลังโหลด…"
@@ -365,9 +373,26 @@ export function TimerPage() {
       <F1Header />
       <main className="mx-auto flex min-h-0 w-full max-w-[120rem] flex-1 flex-col overflow-y-auto px-3 py-4 sm:px-6 lg:px-10">
         {/* my-auto แทน justify-center: เนื้อหาสูงเกินจอแล้วเลื่อนได้ ไม่โดนตัดด้านบน */}
-        <div className={cn("my-auto flex w-full flex-col items-center", summaryShown ? "gap-3 lg:gap-5" : "gap-4 lg:gap-8")}>
+        <div className={cn("flex w-full flex-col", split ? "gap-4 lg:min-h-0 lg:flex-1 lg:flex-row lg:gap-8" : "my-auto items-center")}>
+          {split && (
+            <figure key="after-image" className="f1-fade-in flex min-h-0 flex-col items-center gap-2 lg:min-w-0 lg:flex-1 lg:gap-3">
+              <figcaption className="f1-font-display shrink-0 text-lg font-bold text-f1-ink lg:text-3xl">เฉลย — จัดให้เหมือนรูปนี้</figcaption>
+              <img
+                src={afterImage}
+                alt="รูปเฉลยรอบ AFTER"
+                draggable={false}
+                className="pointer-events-none max-h-[40vh] min-h-0 w-full flex-1 rounded-2xl border-2 border-f1-line bg-white object-contain lg:max-h-none lg:rounded-3xl lg:border-4"
+              />
+            </figure>
+          )}
+          <div
+            className={cn(
+              "flex w-full flex-col",
+              split ? "gap-4 lg:w-[34rem] lg:shrink-0 lg:gap-5" : ["items-center", summaryShown ? "gap-3 lg:gap-5" : "gap-4 lg:gap-8"],
+            )}
+          >
           <div className="f1-font-display shrink-0 text-center text-f1-ink">
-            <h1 className="text-2xl font-bold sm:text-4xl lg:text-6xl">
+            <h1 className={cn("text-2xl font-bold sm:text-4xl lg:text-6xl", split && "hidden")}>
               <Timer className="mr-2 inline size-7 align-[-0.12em] text-f1-brand-ink sm:size-10 lg:size-14" />
               5S จับเวลา <span className="text-f1-brand-ink">BEFORE / AFTER</span>
             </h1>
@@ -375,7 +400,9 @@ export function TimerPage() {
             {!summaryShown && (
               <p
                 className={cn(
-                  "mt-1 text-base sm:text-xl lg:mt-3 lg:text-3xl",
+                  "mt-1 text-base sm:text-xl lg:mt-3",
+                  // จอแบ่งรูปเฉลย: ตัวเล็กลงและไม่เกิน 2 บรรทัด — ข้อความยาวไม่ดันปุ่มตกจอ
+                  split ? "line-clamp-2 lg:text-2xl" : "lg:text-3xl",
                   stage.kind === "ready" && stage.retry ? "font-bold text-f1-wrong" : "text-f1-mute",
                 )}
               >
@@ -384,7 +411,7 @@ export function TimerPage() {
             )}
           </div>
 
-          <div className="grid w-full max-w-6xl shrink-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:gap-8">
+          <div className={cn("grid w-full max-w-6xl shrink-0 grid-cols-1 gap-3", split ? "lg:gap-4" : "sm:grid-cols-2 lg:gap-8")}>
             {ROUNDS.map((r, i) => {
               const value =
                 stage.kind === "running" && stage.round === r.id
@@ -399,7 +426,7 @@ export function TimerPage() {
                   <div
                     className={cn(
                       "f1-font-display rounded-2xl border-2 bg-white p-4 text-center shadow-sm transition-colors duration-300 lg:rounded-3xl lg:border-4",
-                      summaryShown ? "lg:p-5" : "lg:p-8",
+                      compact ? "lg:p-5" : "lg:p-8",
                       active ? "border-f1-brand ring-4 ring-f1-brand/30" : "border-f1-line",
                       value === undefined && !active && "opacity-60",
                     )}
@@ -413,7 +440,7 @@ export function TimerPage() {
                     <p
                       className={cn(
                         "f1-font-mono mt-2 font-bold tabular-nums leading-none lg:mt-4",
-                        summaryShown ? "text-4xl sm:text-5xl lg:text-7xl" : "text-5xl sm:text-6xl lg:text-8xl",
+                        compact ? "text-4xl sm:text-5xl lg:text-7xl" : "text-5xl sm:text-6xl lg:text-8xl",
                         stage.kind === "running" && stage.round === r.id ? "text-f1-brand-ink" : value === undefined ? "text-zinc-300" : "text-f1-ink",
                       )}
                     >
@@ -440,7 +467,10 @@ export function TimerPage() {
           {stage.kind === "running" && (
             <Button
               key="stop"
-              className="f1-glow f1-press f1-pop-in-spring h-16 w-full max-w-xl shrink-0 bg-[#15803D] text-2xl font-bold text-white hover:bg-[#166534] lg:h-28 lg:rounded-2xl lg:text-5xl"
+              className={cn(
+                "f1-glow f1-press f1-pop-in-spring h-16 w-full max-w-xl shrink-0 bg-[#15803D] text-2xl font-bold text-white hover:bg-[#166534] lg:h-28 lg:rounded-2xl lg:text-5xl",
+                split && "lg:mt-auto",
+              )}
               onClick={stop}
             >
               <Square className="size-6 lg:size-12" fill="currentColor" /> เสร็จ
@@ -450,7 +480,10 @@ export function TimerPage() {
           {stage.kind === "ready" && (
             <Button
               key={`start-${stage.round}-${stage.retry}`}
-              className="f1-glow f1-press f1-pop-in-spring h-16 w-full max-w-xl shrink-0 bg-f1-brand text-2xl font-bold text-f1-on-brand hover:bg-f1-brand-dark lg:h-28 lg:rounded-2xl lg:text-5xl"
+              className={cn(
+                "f1-glow f1-press f1-pop-in-spring h-16 w-full max-w-xl shrink-0 bg-f1-brand text-2xl font-bold text-f1-on-brand hover:bg-f1-brand-dark lg:h-28 lg:rounded-2xl lg:text-5xl",
+                split && "lg:mt-auto",
+              )}
               onClick={() => setStage({ kind: "countdown", round: stage.round, n: COUNTDOWN_FROM })}
             >
               <Play className="size-6 lg:size-12" fill="currentColor" /> {stage.retry ? "จับเวลา" : "เริ่มจับเวลา"} {LABEL[stage.round]}
@@ -559,6 +592,7 @@ export function TimerPage() {
               )}
             </div>
           )}
+          </div>
         </div>
       </main>
       {summaryShown && diff > 0 && <Confetti />}

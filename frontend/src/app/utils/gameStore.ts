@@ -293,7 +293,8 @@ function readTimer(raw: unknown): TimerSettings {
     if (typeof url !== "string" || !url) continue;
     for (const slot of slots) videos[slot] ??= url;
   }
-  return { bypassCamera: t.bypassCamera === true, videos };
+  const afterImage = typeof t.afterImage === "string" && t.afterImage ? t.afterImage : undefined;
+  return { bypassCamera: t.bypassCamera === true, videos, ...(afterImage ? { afterImage } : {}) };
 }
 
 function fromPayload(data: unknown): Theme {
