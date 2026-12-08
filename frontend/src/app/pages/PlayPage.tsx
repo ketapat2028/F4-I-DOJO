@@ -12,7 +12,7 @@ import { forwardKeys, isEmbedded, listenPortal, sendResult, type PortalAck, type
 // idle = รอกดเริ่ม · playing = กำลังเล่น · finished = ตอบถูกครบทุกข้อแล้ว
 // (จิ๊กซอถูกลบออกแล้ว 2026-12-07 — เกมที่ 2 คือ /timed เป็นกิจกรรมแยกบนจอ Station)
 type Phase = "idle" | "playing" | "finished";
-// 1 ข้อที่จะเล่น: ตัวเลือกสลับลำดับไว้แล้วตอนเริ่มรอบ
+// 1 ข้อที่จะเล่น: ตัวเลือกเรียงตามที่บันทึกใน editor
 type Round = { pair: MatchPair; options: AnswerOption[] };
 // เกมตอบคำถามไม่จำกัดเวลา + ต้องตอบจนถูกทุกข้อ → จบเกม = ผ่านเสมอ (score 100)
 type Summary = { score: number; total: number; timeUsed: number };
@@ -29,18 +29,9 @@ const LETTERS = "ABCDEFGHIJ";
 // ตอนถูกฝัง: เว้นขอบล่างให้ปุ่ม "ENTER / SPACEBAR · ผ่านสถานี" ของ portal (~90px, STATION_ACTIVITY.md ข้อ 5)
 export const PORTAL_BOTTOM_GAP = "pb-[96px]";
 
-function shuffle<T>(arr: T[]): T[] {
-  const copy = [...arr];
-  for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
-}
-
-// ข้อเรียงตามที่บันทึกไว้ · ตัวเลือกสุ่มลำดับทุกรอบ (ไม่งั้นตัวถูกอยู่ตำแหน่งเดิมเสมอ)
+// ข้อและตัวเลือกเรียงตามที่บันทึกใน editor (ไม่สุ่มสลับ)
 function makeRounds(game: Theme): Round[] {
-  return game.pairs.filter(isPairComplete).map((pair) => ({ pair, options: shuffle(pair.answers) }));
+  return game.pairs.filter(isPairComplete).map((pair) => ({ pair, options: pair.answers }));
 }
 
 function formatTime(totalSeconds: number): string {
