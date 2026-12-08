@@ -26,6 +26,7 @@ type Stage =
   | { kind: "loading" }
   | { kind: "intro"; round: Round }
   | { kind: "ready"; round: Round; retry: boolean }
+  | { kind: "countdown"; round: Round; n: number }
   | { kind: "running"; round: Round }
   | { kind: "inspecting"; round: Round; ms: number }
   | { kind: "result"; round: Round; ms: number; check: CameraCheck; passed: boolean }
@@ -34,6 +35,9 @@ type Stage =
 const ACK_TIMEOUT_MS = 10_000;
 // อัปเดตตัวเลขทุก 0.1 วิ (ไม่ใช้ requestAnimationFrame — เบากว่าบน Pi 4) เวลาจริงคิดจาก performance.now()
 const TICK_MS = 100;
+// กดเริ่มจับเวลา → นับถอยหลัง 3 2 1 (ทีละ 1 วิ) แล้วนาฬิกาค่อยเดิน ให้ผู้เล่นเตรียมตัวที่สถานี
+const COUNTDOWN_FROM = 3;
+const COUNTDOWN_STEP_MS = 1000;
 // ไม่มี VDO ผล OK/NG → โชว์ป้ายผลไว้เท่านี้แล้วไปต่อเอง
 const RESULT_SHOW_MS = 2500;
 // timeout ของกล้องตั้งได้ถึง 60 วิ (gpio.js) + เผื่อรอขาเคลียร์
@@ -164,6 +168,18 @@ export function TimerPage() {
     const t = window.setInterval(() => setNow(performance.now()), TICK_MS);
     return () => window.clearInterval(t);
   }, [running]);
+
+  // นับถอยหลัง: ลดทีละ 1 · ครบแล้วเริ่มเดินนาฬิกา (เปลี่ยน stage กลางทาง → cleanup ยกเลิก timer เอง)
+  useEffect(() => {
+    if (stage.kind !== "countdown") return;
+    const { round, n } = stage;
+    const t = window.setTimeout(
+      () => (n > 1 ? setStage({ kind: "countdown", round, n: n - 1 }) : start(round)),
+      COUNTDOWN_STEP_MS,
+    );
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stage]);
 
   const videos = settings?.videos ?? {};
   const bypass = settings?.bypassCamera ?? false;
@@ -299,7 +315,7 @@ export function TimerPage() {
 
   // โหลด VDO ที่น่าจะได้เล่นถัดไปไว้ก่อน (Chromium บน Pi ถอดรหัสด้วย CPU เริ่มเล่นช้า)
   const preloadSrc =
-    stage.kind === "running" || stage.kind === "inspecting"
+    stage.kind === "countdown" || stage.kind === "running" || stage.kind === "inspecting"
       ? videos[OK_SLOT[stage.round]]
       : stage.kind === "ready" && stage.round === "before"
         ? videos.afterIntro
@@ -319,7 +335,9 @@ export function TimerPage() {
             : stage.round === "before"
               ? "รอบแรก: จับเวลาก่อนทำ 5S"
               : "รอบสอง: จัด 5S เรียบร้อยแล้ว จับเวลาอีกครั้ง"
-          : stage.kind === "running"
+          : stage.kind === "countdown"
+            ? `เตรียมตัว — รอบ ${LABEL[stage.round]} กำลังจะเริ่ม`
+            : stage.kind === "running"
             ? "ทำกิจกรรมให้เสร็จ แล้วกด “เสร็จ”"
             : stage.kind === "inspecting"
               ? "กำลังถ่ายรูปตรวจงาน…"
@@ -422,7 +440,7 @@ export function TimerPage() {
             <Button
               key={`start-${stage.round}-${stage.retry}`}
               className="f1-glow f1-press f1-pop-in-spring h-16 w-full max-w-xl shrink-0 bg-f1-brand text-2xl font-bold text-f1-on-brand hover:bg-f1-brand-dark lg:h-28 lg:rounded-2xl lg:text-5xl"
-              onClick={() => start(stage.round)}
+              onClick={() => setStage({ kind: "countdown", round: stage.round, n: COUNTDOWN_FROM })}
             >
               <Play className="size-6 lg:size-12" fill="currentColor" /> {stage.retry ? "จับเวลา" : "เริ่มจับเวลา"} {LABEL[stage.round]}
               {stage.retry && " ใหม่"}
@@ -533,6 +551,29 @@ export function TimerPage() {
         </div>
       </main>
       {summaryShown && diff > 0 && <Confetti />}
+
+      {stage.kind === "countdown" && (
+        // นับถอยหลังเต็มจอ ตัวเลขใหญ่ให้เห็นจากสถานี · key={n} ให้ animation เด้งใหม่ทุกเลข
+        <div
+          className={cn(
+            "f1-fade-in fixed inset-0 z-50 flex flex-col items-center justify-center gap-4 bg-black/90 lg:gap-8",
+            embedded && PORTAL_BOTTOM_GAP,
+          )}
+          role="dialog"
+          aria-modal="true"
+          aria-live="assertive"
+        >
+          <p className="f1-font-display text-2xl font-bold tracking-widest text-white/80 lg:text-5xl">
+            {LABEL[stage.round]} • เตรียมตัว
+          </p>
+          <p
+            key={stage.n}
+            className="f1-font-display f1-pop-in-spring text-[10rem] leading-none font-black text-white tabular-nums lg:text-[22rem]"
+          >
+            {stage.n}
+          </p>
+        </div>
+      )}
 
       {modal && (
         // VDO เต็มจอ · ฝังใน portal → เว้นขอบล่างให้ปุ่มของ portal (แยก px/pt กับ pb — ถ้าใช้ lg:p-4 จะทับ PORTAL_BOTTOM_GAP)
