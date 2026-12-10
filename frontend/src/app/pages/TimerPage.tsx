@@ -12,7 +12,8 @@ import { PORTAL_BOTTOM_GAP } from "./PlayPage";
 
 // เกมจับเวลา 5S BEFORE / AFTER (/timed) — เกมที่ 2 ของจอ Station (Korn 2026-12-07)
 // ต่อรอบ: VDO สอน → กดเริ่ม → ทำกิจกรรมที่สถานีจริง → กด "เสร็จ" (หยุดเวลา) → สั่งกล้องถ่ายรูปตรวจผ่าน GPIO
-//   OK → VDO OK → รอบถัดไป · NG / ไม่ตอบ / ผิดปกติ → VDO NG → ทำรอบนั้นใหม่ (จับเวลาใหม่)
+//   OK → VDO OK → รอบถัดไป · NG / ไม่ตอบ / ผิดปกติ → VDO NG → นาฬิการอบนั้นเดินต่อจากเวลาเดิมทันที (แก้งานแล้วกด "เสร็จ" ใหม่)
+//   ช่วงนับ 3 2 1 / ถ่ายรูปตรวจ / VDO NG ไม่นับเวลา
 //   bypassCamera (ตั้งใน editor) = ยังถ่ายรูปและแสดงผลจริง แต่ผลไหนก็ผ่าน — ใช้ระหว่าง hardware ยังแยก OK/NG ไม่ได้
 // ครบ 2 รอบ → VDO สรุป → ส่ง portal เป็น pass · score = % ที่เร็วขึ้น (0–100)
 // ขากล้อง/active level/timeout ใช้ค่าที่ตั้งในหน้า /gpio (POST /api/gpio/inspect อ่าน gpio_config เอง)
@@ -25,9 +26,9 @@ type CameraCheck = { result: CheckResult; ms?: number; detail?: string };
 type Stage =
   | { kind: "loading" }
   | { kind: "intro"; round: Round }
-  | { kind: "ready"; round: Round; retry: boolean }
+  | { kind: "ready"; round: Round }
   | { kind: "countdown"; round: Round; n: number }
-  | { kind: "running"; round: Round }
+  | { kind: "running"; round: Round; resumed?: boolean } // resumed = เดินต่อหลังกล้องตรวจไม่ผ่าน
   | { kind: "handsOff"; round: Round; ms: number; n: number }
   | { kind: "inspecting"; round: Round; ms: number }
   | { kind: "result"; round: Round; ms: number; check: CameraCheck; passed: boolean }
@@ -141,7 +142,7 @@ export function TimerPage() {
         setSettings(t);
         // โหลดรูปเฉลยไว้ก่อน — เข้ารอบ AFTER แล้วรูปขึ้นทันที ไม่ค่อย ๆ โผล่
         if (t.afterImage) new Image().src = t.afterImage;
-        setStage(t.videos.beforeIntro ? { kind: "intro", round: "before" } : { kind: "ready", round: "before", retry: false });
+        setStage(t.videos.beforeIntro ? { kind: "intro", round: "before" } : { kind: "ready", round: "before" });
       });
     return () => {
       alive = false;
@@ -228,7 +229,7 @@ export function TimerPage() {
   }, [resultAutoNext, stage]);
 
   function readyOrIntro(round: Round): Stage {
-    return videos[INTRO_SLOT[round]] ? { kind: "intro", round } : { kind: "ready", round, retry: false };
+    return videos[INTRO_SLOT[round]] ? { kind: "intro", round } : { kind: "ready", round };
   }
 
   function start(round: Round) {
@@ -237,6 +238,15 @@ export function TimerPage() {
     startRef.current = t;
     setNow(t);
     setStage({ kind: "running", round });
+  }
+
+  // กล้องตรวจไม่ผ่าน → นาฬิกาเดินต่อจากเวลาที่หยุดไว้ (ไม่นับ 3 2 1 ไม่ต้องกดเริ่ม)
+  function resume(round: Round, ms: number) {
+    tokenRef.current++;
+    const t = performance.now();
+    startRef.current = t - ms;
+    setNow(t);
+    setStage({ kind: "running", round, resumed: true });
   }
 
   async function runInspect(round: Round, ms: number) {
@@ -263,8 +273,8 @@ export function TimerPage() {
     if (stage.kind !== "result") return;
     const { round, ms, check, passed } = stage;
     if (!passed) {
-      // ไม่ผ่าน → ทำรอบเดิมใหม่ ไม่ต้องดู VDO สอนซ้ำ
-      setStage({ kind: "ready", round, retry: true });
+      // ไม่ผ่าน → นาฬิการอบเดิมเดินต่อ ให้แก้งานแล้วกด "เสร็จ" ใหม่
+      resume(round, ms);
       return;
     }
     setTimes((prev) => ({ ...prev, [round]: ms }));
@@ -282,7 +292,7 @@ export function TimerPage() {
     tokenRef.current++;
     setTimes((prev) => (round === "before" ? {} : { before: prev.before }));
     setChecks((prev) => (round === "before" ? {} : { before: prev.before }));
-    setStage({ kind: "ready", round, retry: false });
+    setStage({ kind: "ready", round });
     // ผลที่ส่งไม่สำเร็จ → จับใหม่ครบแล้วส่งผลใหม่อัตโนมัติ
     if (!pendingRef.current) {
       setPortalStatus("idle");
@@ -303,14 +313,14 @@ export function TimerPage() {
       label: `${LABEL[round]} • ดูวิธีทำก่อนเริ่ม`,
       tone: "info",
       hint: "ดูจบแล้วจะขึ้นปุ่มเริ่มจับเวลา",
-      onDone: () => setStage({ kind: "ready", round, retry: false }),
+      onDone: () => setStage({ kind: "ready", round }),
     };
   } else if (stage.kind === "result" && resultVideo) {
     modal = {
       src: resultVideo,
       label: `${LABEL[stage.round]} • กล้องตรวจ: ${CHECK_TEXT[stage.check.result]}${stage.passed && stage.check.result !== "OK" ? " (ข้ามผลกล้อง)" : ""}`,
       tone: stage.check.result === "OK" ? "ok" : "bad",
-      hint: stage.passed ? "ดูจบแล้วไปต่อ" : `ดูจบแล้วจับเวลา ${LABEL[stage.round]} ใหม่`,
+      hint: stage.passed ? "ดูจบแล้วไปต่อ" : `ดูจบแล้วนาฬิกา ${LABEL[stage.round]} เดินต่อ — แก้งานแล้วกด “เสร็จ” ใหม่`,
       onDone: afterResult,
     };
   } else if (stage.kind === "summary" && !stage.videoDone) {
@@ -347,15 +357,15 @@ export function TimerPage() {
       : stage.kind === "intro"
         ? `ดูวิธีทำรอบ ${LABEL[stage.round]}`
         : stage.kind === "ready"
-          ? stage.retry
-            ? `กล้องตรวจไม่ผ่าน — ทำรอบ ${LABEL[stage.round]} ใหม่อีกครั้ง`
-            : stage.round === "before"
-              ? "รอบแรก: จับเวลาก่อนทำ 5S"
-              : "รอบสอง: จัด 5S เรียบร้อยแล้ว จับเวลาอีกครั้ง"
+          ? stage.round === "before"
+            ? "รอบแรก: จับเวลาก่อนทำ 5S"
+            : "รอบสอง: จัด 5S เรียบร้อยแล้ว จับเวลาอีกครั้ง"
           : stage.kind === "countdown"
             ? `เตรียมตัว — รอบ ${LABEL[stage.round]} กำลังจะเริ่ม`
             : stage.kind === "running"
-            ? "ทำกิจกรรมให้เสร็จ แล้วกด “เสร็จ”"
+            ? stage.resumed
+              ? "กล้องตรวจไม่ผ่าน — นาฬิกาเดินต่อ แก้งานแล้วกด “เสร็จ”"
+              : "ทำกิจกรรมให้เสร็จ แล้วกด “เสร็จ”"
             : stage.kind === "handsOff"
             ? "เอามือออกจากงาน — กำลังจะถ่ายรูปตรวจ"
             : stage.kind === "inspecting"
@@ -371,7 +381,8 @@ export function TimerPage() {
   return (
     <div className={cn("f1-paper-bg flex h-dvh flex-col overflow-hidden", embedded && PORTAL_BOTTOM_GAP)}>
       <F1Header />
-      <main className="mx-auto flex min-h-0 w-full max-w-[120rem] flex-1 flex-col overflow-y-auto px-3 py-4 sm:px-6 lg:px-10">
+      {/* VDO เต็มจอ → ซ่อนหน้าข้างหลัง (ไม่ต้องวาด) ให้ Pi เหลือแรงถอดรหัส VDO */}
+      <main className={cn("mx-auto flex min-h-0 w-full max-w-[120rem] flex-1 flex-col overflow-y-auto px-3 py-4 sm:px-6 lg:px-10", modal && "invisible")}>
         {/* my-auto แทน justify-center: เนื้อหาสูงเกินจอแล้วเลื่อนได้ ไม่โดนตัดด้านบน */}
         <div className={cn("flex w-full flex-col", split ? "gap-4 lg:min-h-0 lg:flex-1 lg:flex-row lg:gap-8" : "my-auto items-center")}>
           {split && (
@@ -403,7 +414,7 @@ export function TimerPage() {
                   "mt-1 text-base sm:text-xl lg:mt-3",
                   // จอแบ่งรูปเฉลย: ตัวเล็กลงและไม่เกิน 2 บรรทัด — ข้อความยาวไม่ดันปุ่มตกจอ
                   split ? "line-clamp-2 lg:text-2xl" : "lg:text-3xl",
-                  stage.kind === "ready" && stage.retry ? "font-bold text-f1-wrong" : "text-f1-mute",
+                  stage.kind === "running" && stage.resumed ? "font-bold text-f1-wrong" : "text-f1-mute",
                 )}
               >
                 {subtitle}
@@ -479,15 +490,14 @@ export function TimerPage() {
 
           {stage.kind === "ready" && (
             <Button
-              key={`start-${stage.round}-${stage.retry}`}
+              key={`start-${stage.round}`}
               className={cn(
                 "f1-glow f1-press f1-pop-in-spring h-16 w-full max-w-xl shrink-0 bg-f1-brand text-2xl font-bold text-f1-on-brand hover:bg-f1-brand-dark lg:h-28 lg:rounded-2xl lg:text-5xl",
                 split && "lg:mt-auto",
               )}
               onClick={() => setStage({ kind: "countdown", round: stage.round, n: COUNTDOWN_FROM })}
             >
-              <Play className="size-6 lg:size-12" fill="currentColor" /> {stage.retry ? "จับเวลา" : "เริ่มจับเวลา"} {LABEL[stage.round]}
-              {stage.retry && " ใหม่"}
+              <Play className="size-6 lg:size-12" fill="currentColor" /> เริ่มจับเวลา {LABEL[stage.round]}
             </Button>
           )}
 
@@ -525,7 +535,7 @@ export function TimerPage() {
                   </Button>
                 </div>
               ) : (
-                <p className="text-lg font-bold text-f1-wrong lg:text-3xl">ต้องทำรอบ {LABEL[stage.round]} ใหม่</p>
+                <p className="text-lg font-bold text-f1-wrong lg:text-3xl">นาฬิกา {LABEL[stage.round]} จะเดินต่อ — แก้งานแล้วกด “เสร็จ” ใหม่</p>
               )}
             </div>
           )}
@@ -631,7 +641,7 @@ export function TimerPage() {
         // VDO เต็มจอ · ฝังใน portal → เว้นขอบล่างให้ปุ่มของ portal (แยก px/pt กับ pb — ถ้าใช้ lg:p-4 จะทับ PORTAL_BOTTOM_GAP)
         <div
           className={cn(
-            "f1-fade-in fixed inset-0 z-50 flex flex-col gap-2 bg-black px-2 pt-2 lg:gap-4 lg:px-4 lg:pt-4",
+            "fixed inset-0 z-50 flex flex-col gap-2 bg-black px-2 pt-2 lg:gap-4 lg:px-4 lg:pt-4",
             embedded ? PORTAL_BOTTOM_GAP : "pb-2 lg:pb-4",
           )}
           role="dialog"
@@ -650,7 +660,7 @@ export function TimerPage() {
           </div>
           <div
             className={cn(
-              "f1-pop-in-spring flex min-h-0 flex-1 overflow-hidden rounded-lg lg:rounded-2xl",
+              "flex min-h-0 flex-1 overflow-hidden rounded-lg lg:rounded-2xl",
               modal.tone === "ok" && "ring-2 ring-[#15803D] lg:ring-4",
               modal.tone === "bad" && "ring-2 ring-f1-wrong lg:ring-4",
             )}

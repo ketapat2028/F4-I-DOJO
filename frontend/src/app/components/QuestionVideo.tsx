@@ -42,8 +42,12 @@ export function QuestionVideo({ src, hint, onDone }: { src: string; hint: string
     });
   }
 
-  // VDO หยุด/จบ/ถูกถอดออก → เอา class ออก แอนิเมชันที่วนไม่หยุดกลับมาเล่นต่อ
-  useEffect(() => () => setVideoPlaying(false), []);
+  // หยุดแอนิเมชันที่วนไม่หยุดตั้งแต่หน้าต่าง VDO ขึ้น (ไม่รอภาพแรก — ช่วงเริ่มถอดรหัสคือช่วงที่ Pi หนักสุด)
+  // ถอดหน้าต่าง VDO ออก → แอนิเมชันกลับมาเล่นต่อ
+  useEffect(() => {
+    setVideoPlaying(true);
+    return () => setVideoPlaying(false);
+  }, []);
 
   useEffect(() => {
     tryPlay();
@@ -77,11 +81,7 @@ export function QuestionVideo({ src, hint, onDone }: { src: string; hint: string
         disablePictureInPicture
         controlsList="nodownload noplaybackrate noremoteplayback"
         onContextMenu={(e) => e.preventDefault()}
-        onPlaying={() => {
-          setReady(true);
-          setVideoPlaying(true);
-        }}
-        onPause={() => setVideoPlaying(false)}
+        onPlaying={() => setReady(true)}
         onEnded={finish}
         onError={finish}
         className="h-full max-h-full w-full object-contain"

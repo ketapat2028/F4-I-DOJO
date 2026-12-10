@@ -377,7 +377,7 @@ export function PlayPage() {
     return (
       <div
         className={cn(
-          "f1-fade-in fixed inset-0 z-50 flex flex-col gap-2 bg-black px-2 pt-2 lg:gap-4 lg:px-4 lg:pt-4",
+          "fixed inset-0 z-50 flex flex-col gap-2 bg-black px-2 pt-2 lg:gap-4 lg:px-4 lg:pt-4",
           embedded ? PORTAL_BOTTOM_GAP : "pb-2 lg:pb-4",
         )}
         role="dialog"
@@ -394,7 +394,8 @@ export function PlayPage() {
           )}
           {prompt && <span className="line-clamp-2 text-lg font-bold sm:text-2xl lg:text-4xl">{prompt}</span>}
         </div>
-        <div className={cn("f1-pop-in-spring flex min-h-0 flex-1 overflow-hidden rounded-lg lg:rounded-2xl", v.answer && "ring-2 ring-[#15803D] lg:ring-4")}>
+        {/* ไม่มีแอนิเมชันเข้า: บน Pi จอเปลี่ยนเฟรมช้าตอน VDO เริ่ม — ค่อย ๆ จางทับหน้าเกมเลยค้างเป็นจอขาวโปร่ง ๆ อยู่หลายวิ */}
+        <div className={cn("flex min-h-0 flex-1 overflow-hidden rounded-lg lg:rounded-2xl", v.answer && "ring-2 ring-[#15803D] lg:ring-4")}>
           <QuestionVideo key={v.videoKey} src={v.src} hint={v.hint} onDone={v.onDone} />
         </div>
       </div>
@@ -487,7 +488,13 @@ export function PlayPage() {
     <div className={cn("f1-paper-bg flex h-dvh flex-col overflow-hidden", embedded && PORTAL_BOTTOM_GAP)}>
       <F1Header />
 
-      <main className="mx-auto flex min-h-0 w-full max-w-[120rem] flex-1 flex-col gap-3 px-3 py-3 sm:px-6 lg:gap-4 lg:px-10">
+      {/* VDO เฉลยเต็มจอ → ซ่อนหน้าเกมข้างหลัง (ไม่ต้องวาด) ให้ Pi เหลือแรงถอดรหัส VDO */}
+      <main
+        className={cn(
+          "mx-auto flex min-h-0 w-full max-w-[120rem] flex-1 flex-col gap-3 px-3 py-3 sm:px-6 lg:gap-4 lg:px-10",
+          answerPlaying && "invisible",
+        )}
+      >
         <div className="flex shrink-0 items-center gap-3 sm:gap-4">
           <div className="min-w-0 flex-1">
             <GameTitle name={game.name} />

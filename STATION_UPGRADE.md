@@ -157,9 +157,11 @@ const PORTAL_BOTTOM_GAP = "pb-[96px]"; // ใช้กับ root ของห�
 function setVideoPlaying(on: boolean) {
   document.documentElement.classList.toggle("f1-video-playing", on);
 }
-// <video onPlaying={() => setVideoPlaying(true)} onPause={() => setVideoPlaying(false)} …>
-// ใน QuestionVideo: useEffect(() => () => setVideoPlaying(false), []);
+// PromptVideo (VDO ในกรอบคำถาม): <video onPlaying={() => setVideoPlaying(true)} onPause={() => setVideoPlaying(false)} …>
+// QuestionVideo (VDO เต็มจอ): ตั้งตั้งแต่หน้าต่างขึ้น ไม่รอภาพแรก
+//   useEffect(() => { setVideoPlaying(true); return () => setVideoPlaying(false); }, []);
 ```
+- หน้าต่าง VDO เต็มจอ**ห้ามมีแอนิเมชันเข้า** (จาง/เด้ง) ให้ขึ้นพื้นดำทันที และซ่อน `<main>` ข้างหลังด้วย `invisible` ระหว่างเปิด — บน Pi ช่วง VDO เริ่มถอดรหัส เฟรมห่าง 150–650 ms การจางเลยค้างเป็นจอขาวโปร่ง ๆ ราว 3 วิ
 ```css
 html.f1-video-playing .f1-glow, html.f1-video-playing .f1-glow::after,
 html.f1-video-playing .f1-timer-blink,
