@@ -146,7 +146,7 @@ async function initDB() {
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     )
   `);
-  // ชุดคำถามของเกม (มีชุดเดียว) — data = { name, brandColor?, pairs: [SpecRecord], timer: { bypassCamera, videos } }
+  // ชุดคำถามของเกม (มีชุดเดียว) — data = { name, brandColor?, pairs: [SpecRecord], timer: { bypass, videos, afterImage? } }
   await query(`
     CREATE TABLE IF NOT EXISTS game (
       singleton  TINYINT UNSIGNED NOT NULL DEFAULT 1 PRIMARY KEY,
@@ -259,7 +259,7 @@ app.get('/api/game', async (req, res) => {
   }
 });
 
-// ค่าตั้งเกมจับเวลา BEFORE/AFTER (/timed): VDO แต่ละช่วง + สวิตช์ข้ามผลกล้อง
+// ค่าตั้งเกมจับเวลา BEFORE/AFTER (/timed): VDO แต่ละช่วง + bypass ผลกล้องแยกรอบ
 // URL ของ VDO: ปกติเป็น /I-DOJO/api/videos/<file> จากการอัปโหลด — editor ให้วางลิงก์เองได้เหมือนช่อง VDO ของคำถาม
 const TIMER_VIDEO_SLOTS = ['beforeIntro', 'afterIntro', 'okBefore', 'okAfter', 'ngBefore', 'ngAfter', 'summaryFaster', 'summarySlower'];
 const TIMER_VIDEO_URL = /^(\/|https?:\/\/)\S{1,2000}$/;
@@ -272,7 +272,20 @@ function sanitizeTimer(raw) {
   }
   // รูปเฉลยรอบ AFTER (URL รูปที่อัปโหลด /I-DOJO/api/images/<id> หรือลิงก์ https)
   const afterImage = typeof t.afterImage === 'string' && TIMER_VIDEO_URL.test(t.afterImage) ? t.afterImage : undefined;
-  return { bypassCamera: t.bypassCamera === true, videos, ...(afterImage ? { afterImage } : {}) };
+  return { bypass: sanitizeBypass(t.bypass), videos, ...(afterImage ? { afterImage } : {}) };
+}
+
+// bypass แยกรอบ: { before|after: { skipCamera, pass: [ผลที่ถือว่าผ่าน] } } — bypassCamera เก่า frontend แปลงก่อนบันทึกแล้ว
+const BYPASS_RESULTS = ['NG', 'TIMEOUT', 'BOTH', 'STUCK', 'ERROR'];
+function sanitizeBypass(raw) {
+  const b = raw && typeof raw === 'object' ? raw : {};
+  const out = {};
+  for (const round of ['before', 'after']) {
+    const r = b[round] && typeof b[round] === 'object' ? b[round] : {};
+    const pass = Array.isArray(r.pass) ? r.pass : [];
+    out[round] = { skipCamera: r.skipCamera === true, pass: BYPASS_RESULTS.filter((x) => pass.includes(x)) };
+  }
+  return out;
 }
 
 app.put('/api/game', async (req, res) => {

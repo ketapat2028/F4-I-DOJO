@@ -2,9 +2,17 @@
 
 ## [Unreleased]
 
+### Changed — `/timed`: ตั้ง bypass ผลกล้องแยกรอบ BEFORE / AFTER
+- editor กล่องเกมจับเวลา: แทนสวิตช์ "ข้ามผลกล้อง" ช่องเดียว ด้วยการตั้งแยกรอบ — **ไม่ใช้กล้อง** (กด "เสร็จ" แล้วผ่านทันที ไม่นับ 3 2 1 ไม่ถ่ายรูป) หรือใช้กล้องแต่ติ๊กผลที่ให้ถือว่าผ่าน: NG / กล้องไม่ตอบ / OK และ NG พร้อมกัน / สัญญาณค้าง / ตรวจไม่ได้ (มีปุ่มติ๊กทั้งหมด / ล้าง)
+- เก็บใน game JSON `timer.bypass.{before,after} = { skipCamera, pass: [...] }` · JSON เก่าที่มี `bypassCamera: true` อ่านเป็นติ๊กทุกผลทั้ง 2 รอบ (บันทึกครั้งถัดไปเป็นแบบใหม่ — backend ไม่เก็บ `bypassCamera` แล้ว)
+- ผลกล้องใหม่ `SKIP` ("ไม่ได้ใช้กล้อง") ป้ายสีเขียว
+
+### Fixed — จอ Station ST4 ค้างทั้งเครื่องตอน VDO จบ/เปลี่ยน (ไม่ใช่โค้ด)
+- Chromium 104 บน Pi ใช้ตัวถอดรหัส VDO ของ Pi (V4L2) ซึ่งไดรเวอร์บน Bullseye มีบั๊กตอนหยุดถอดรหัส (`dmesg`: `v4l2_m2m_streamoff` / `videobuf2_common: driver bug: stop_streaming`) → GPU process ค้างใน kernel ต้องรีบูต · `/etc/chromium.d/99-kiosk-speed` ใส่ `--disable-accelerated-video-decode` ให้ CPU ถอดรหัสแทน (720p ไหวสบาย) และถอด `--force-renderer-accessibility` · ห้ามใส่ `--ignore-gpu-blocklist` (ค้างเร็วขึ้น)
+
 ### Changed — โหมดเบาเปิดเองบน Raspberry Pi
 - เกมตอบคำถาม (`/I-DOJO/`) และ `/timed` เปิด `html.f1-lite` เองเมื่อรันบน Linux ARM (Pi) — ไม่มีแฟลชเต็มจอ/confetti/เรืองแสง/เด้ง เหลือจางสั้น ๆ · `?lite=1` / `?lite=0` บังคับเปิด/ปิด · PC ทั่วไปเหมือนเดิม (`utils/liteMode.ts`)
-- (ไม่ใช่โค้ด) จอ ST4: เพิ่ม `/etc/chromium.d/99-kiosk-speed` ถอด `--force-renderer-accessibility` + ให้ GPU วาดหน้าเว็บ (`--ignore-gpu-blocklist --enable-gpu-rasterization`) — ดู `VIDEO_GUIDE.md`
+- (ไม่ใช่โค้ด) จอ ST4: เพิ่ม `/etc/chromium.d/99-kiosk-speed` — ดู Fixed ด้านบน และ `VIDEO_GUIDE.md`
 
 ### Fixed — VDO เฉลย/VDO เกมจับเวลา: จอขาวค้างก่อน VDO เริ่ม (จอ Station Pi)
 - หน้าต่าง VDO เต็มจอเดิมค่อย ๆ จางเข้า (0.4 วิ) ทับหน้าเกม · บน Pi ช่วงเริ่มถอดรหัส VDO จอวาดเฟรมช้ามาก (วัดบน Pi ได้ช่วงเฟรมห่าง 150–650 ms) การจางเลยค้างเป็นจอขาวโปร่ง ๆ อยู่ราว 3 วิ ทั้งที่ VDO โหลดเสร็จใน ~0.3 วิ

@@ -53,10 +53,14 @@ Pi 4 แรงพอถ้า **ไฟล์ VDO ถูกแบบ** และ 
    - ใส่ฮีตซิงก์ + พัดลม หรือเคสระบายความร้อน, ใช้อะแดปเตอร์ **5V 3A ของ Raspberry Pi**
    - ตรวจ: `vcgencmd get_throttled` ต้องได้ `throttled=0x0` · `vcgencmd measure_temp` ควรต่ำกว่า ~70°C ขณะเล่น
 5. **ปิดของที่ไม่ใช้** — เปิด Chromium แบบ kiosk แท็บเดียว ไม่เปิดโปรแกรมอื่นค้างไว้
-6. **flag ของ Chromium** — ไฟล์ `/etc/chromium.d/99-kiosk-speed` (ใส่ที่ ST4 เมื่อ 2026-12-17): ถอด `--force-renderer-accessibility` ที่ Raspberry Pi OS ตั้งไว้ใน `00-rpi-vars` (สร้าง accessibility tree ทุกครั้งที่หน้าเปลี่ยน) และเพิ่ม `--ignore-gpu-blocklist --enable-gpu-rasterization` ให้ GPU วาดหน้าเว็บ · ย้อนกลับ = ลบไฟล์แล้วเปิด Chromium ใหม่
+6. **flag ของ Chromium** — ไฟล์ `/etc/chromium.d/99-kiosk-speed` (ใส่ที่ ST4 เมื่อ 2026-12-17):
+   - `--disable-accelerated-video-decode` — **จำเป็น**: Chromium 104 บน Pi ใช้ตัวถอดรหัส VDO ของ Pi (V4L2) ซึ่งไดรเวอร์บน Bullseye มีบั๊กตอนหยุดถอดรหัส (`dmesg` ขึ้น `v4l2_m2m_streamoff` / `videobuf2_common: driver bug: stop_streaming`) → ทั้งเครื่องค้างตอน VDO จบ/เปลี่ยน ต้องรีบูต · CPU ถอดรหัส 720p ได้ ~3 เท่าของเวลาจริง
+   - ถอด `--force-renderer-accessibility` ที่ Raspberry Pi OS ตั้งไว้ใน `00-rpi-vars` (สร้าง accessibility tree ทุกครั้งที่หน้าเปลี่ยน)
+   - **ห้าม** `--ignore-gpu-blocklist` (ทำให้ใช้ตัวถอดรหัสของ Pi และค้างเร็วขึ้น)
    ```
-   export CHROMIUM_FLAGS="${CHROMIUM_FLAGS/--force-renderer-accessibility/} --ignore-gpu-blocklist --enable-gpu-rasterization"
+   export CHROMIUM_FLAGS="${CHROMIUM_FLAGS/--force-renderer-accessibility/} --disable-accelerated-video-decode"
    ```
+   ย้อนกลับ = ลบไฟล์แล้วเปิด Chromium ใหม่
 
 ## 4. โหมดเบา (เปิดเองบน Pi)
 

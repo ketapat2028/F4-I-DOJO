@@ -42,9 +42,17 @@ export type TimerVideoSlot =
   | "summaryFaster"
   | "summarySlower";
 
+export type TimerRound = "before" | "after";
+// ผลกล้องที่ไม่ใช่ OK — ตั้งใน editor ให้ถือว่าผ่านได้ (bypass) แยกรอบ
+//   NG = กล้องตอบ NG · TIMEOUT = กล้องไม่ตอบ · BOTH = OK กับ NG ขึ้นพร้อมกัน · STUCK = สัญญาณค้างก่อนสั่ง · ERROR = ตรวจไม่ได้ (API/GPIO)
+export type BypassResult = "NG" | "TIMEOUT" | "BOTH" | "STUCK" | "ERROR";
+export interface RoundBypass {
+  skipCamera: boolean; // ไม่ใช้กล้องเลย: กด "เสร็จ" แล้วผ่านทันที (ไม่นับ 3 2 1 เอามือออก ไม่ถ่ายรูป)
+  pass: BypassResult[]; // ผลเหล่านี้ถือว่าผ่านรอบนั้น (ยังถ่ายรูปและแสดงผลจริง)
+}
+
 export interface TimerSettings {
-  // hardware ยังแยก OK/NG ไม่ได้ → ยังสั่งกล้องถ่ายและแสดงผลจริง แต่ผลไหนก็ถือว่าผ่านรอบนั้น
-  bypassCamera: boolean;
+  bypass: Record<TimerRound, RoundBypass>;
   videos: Partial<Record<TimerVideoSlot, string>>;
   afterImage?: string; // รูปเฉลยที่โชว์ระหว่างรอบ AFTER (ตั้งแต่พร้อมเริ่มจนกด "เสร็จ") — ไม่ใส่ = ไม่โชว์
 }

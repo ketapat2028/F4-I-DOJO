@@ -1,5 +1,5 @@
 import { applyBrandColor, normalizeHex } from "./brandColor";
-import type { AnswerOption, MatchPair, PromptType, Theme, TimerSettings, TimerVideoSlot } from "../types/theme";
+import type { AnswerOption, BypassResult, MatchPair, PromptType, RoundBypass, Theme, TimerRound, TimerSettings, TimerVideoSlot } from "../types/theme";
 
 // key เดิมตอนยังเก็บใน localStorage — เหลือไว้อ่านเพื่อย้ายข้อมูลขึ้น server เท่านั้น (readLegacyLocalGame)
 export const PAIRS_KEY = "f1-dojo-pairs-v4-click-match";
@@ -275,8 +275,35 @@ const LEGACY_TIMER_SLOTS: [string, TimerVideoSlot[]][] = [
   ["ng", ["ngBefore", "ngAfter"]],
 ];
 
+export const BYPASS_RESULTS: BypassResult[] = ["NG", "TIMEOUT", "BOTH", "STUCK", "ERROR"];
+const TIMER_ROUNDS: TimerRound[] = ["before", "after"];
+
+function noBypass(): Record<TimerRound, RoundBypass> {
+  return { before: { skipCamera: false, pass: [] }, after: { skipCamera: false, pass: [] } };
+}
+
 export function emptyTimer(): TimerSettings {
-  return { bypassCamera: false, videos: {} };
+  return { bypass: noBypass(), videos: {} };
+}
+
+// bypass แยกรอบ · JSON เก่ามี bypassCamera: true (ผลไหนก็ผ่าน ทั้ง 2 รอบ) → ติ๊กทุกผลให้รอบที่ยังไม่มีค่า
+function readBypass(t: Record<string, unknown>): Record<TimerRound, RoundBypass> {
+  const b = isObject(t.bypass) ? t.bypass : {};
+  const legacyAll = t.bypassCamera === true;
+  const out = noBypass();
+  for (const round of TIMER_ROUNDS) {
+    const r = b[round];
+    if (isObject(r)) {
+      const pass = Array.isArray(r.pass) ? r.pass : [];
+      out[round] = {
+        skipCamera: r.skipCamera === true,
+        pass: BYPASS_RESULTS.filter((x) => pass.includes(x)),
+      };
+    } else if (legacyAll) {
+      out[round] = { skipCamera: false, pass: [...BYPASS_RESULTS] };
+    }
+  }
+  return out;
 }
 
 // ค่าตั้งเกมจับเวลา: ไม่มี / ผิดรูป → ค่าว่าง (ไม่มี VDO, ไม่ bypass)
@@ -294,7 +321,7 @@ function readTimer(raw: unknown): TimerSettings {
     for (const slot of slots) videos[slot] ??= url;
   }
   const afterImage = typeof t.afterImage === "string" && t.afterImage ? t.afterImage : undefined;
-  return { bypassCamera: t.bypassCamera === true, videos, ...(afterImage ? { afterImage } : {}) };
+  return { bypass: readBypass(t), videos, ...(afterImage ? { afterImage } : {}) };
 }
 
 function fromPayload(data: unknown): Theme {

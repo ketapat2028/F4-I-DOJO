@@ -4,7 +4,7 @@ import { useNavigate } from "react-router";
 import { F1Header } from "../components/F1Header";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
-import type { AnswerOption, MatchPair, PromptType, Theme, TimerVideoSlot } from "../types/theme";
+import type { AnswerOption, BypassResult, MatchPair, PromptType, RoundBypass, Theme, TimerRound, TimerVideoSlot } from "../types/theme";
 import { applyBrandColor, applyCachedBrandColor, BRAND_PRESETS, DEFAULT_BRAND_COLOR, normalizeHex } from "../utils/brandColor";
 import { fileToUploadableImage } from "../utils/image";
 import {
@@ -24,11 +24,73 @@ import {
   uploadVideo,
   VIDEO_EXTS,
   VIDEO_MAX_MB,
+  BYPASS_RESULTS,
 } from "../utils/gameStore";
 import { inspectVideo } from "../utils/videoCheck";
 import { canConvertVideo, ConvertCanceled, convertForPi, convertUnavailableReason, formatMB } from "../utils/videoConvert";
 
 // ช่อง VDO ของเกมจับเวลา (/timed) เรียงตามลำดับที่ผู้เล่นเจอ
+// bypass ผลกล้องของเกมจับเวลา (แยกรอบ) — ผลที่ติ๊กถือว่าผ่านรอบนั้น
+const BYPASS_LABEL: Record<BypassResult, string> = {
+  NG: "NG — กล้องตอบว่าไม่ผ่าน",
+  TIMEOUT: "กล้องไม่ตอบ (หมดเวลา)",
+  BOTH: "OK และ NG ขึ้นพร้อมกัน",
+  STUCK: "สัญญาณค้างอยู่ก่อนสั่งถ่าย",
+  ERROR: "ตรวจไม่ได้ (GPIO / เชื่อมต่อไม่ได้)",
+};
+const BYPASS_ROUNDS: { round: TimerRound; label: string }[] = [
+  { round: "before", label: "BEFORE" },
+  { round: "after", label: "AFTER" },
+];
+
+function RoundBypassField({ label, value, onChange }: { label: string; value: RoundBypass; onChange: (v: RoundBypass) => void }) {
+  const active = value.skipCamera || value.pass.length > 0;
+  const togglePass = (r: BypassResult, on: boolean) =>
+    onChange({ ...value, pass: BYPASS_RESULTS.filter((x) => (x === r ? on : value.pass.includes(x))) });
+  return (
+    <div
+      className={`space-y-2 rounded-sm border-2 p-3 text-sm ${
+        active ? "border-f1-wrong bg-f1-bad-bg text-f1-bad" : "border-f1-line bg-white text-zinc-700"
+      }`}
+    >
+      <p className="f1-font-display font-bold">bypass รอบ {label}</p>
+      <label className="flex cursor-pointer items-start gap-2">
+        <input
+          type="checkbox"
+          className="mt-0.5 size-4"
+          checked={value.skipCamera}
+          onChange={(e) => onChange({ ...value, skipCamera: e.target.checked })}
+        />
+        <span>
+          <span className="font-bold">ไม่ใช้กล้อง</span> — กด "เสร็จ" แล้วผ่านรอบนี้ทันที (ไม่นับ 3 2 1 เอามือออก ไม่ถ่ายรูป)
+        </span>
+      </label>
+      <fieldset disabled={value.skipCamera} className="space-y-1 pl-6 disabled:opacity-40">
+        <p className="text-xs">ใช้กล้องตามปกติ แต่ถือว่า<strong>ผ่าน</strong>เมื่อได้ผลเหล่านี้ (ยังถ่ายรูปและโชว์ผลจริง):</p>
+        {BYPASS_RESULTS.map((r) => (
+          <label key={r} className="flex cursor-pointer items-center gap-2">
+            <input type="checkbox" className="size-4" checked={value.pass.includes(r)} onChange={(e) => togglePass(r, e.target.checked)} />
+            {BYPASS_LABEL[r]}
+          </label>
+        ))}
+        <div className="flex gap-3 pt-1 text-xs">
+          <button type="button" className="underline" onClick={() => onChange({ ...value, pass: [...BYPASS_RESULTS] })}>
+            ติ๊กทั้งหมด
+          </button>
+          <button type="button" className="underline" onClick={() => onChange({ ...value, pass: [] })}>
+            ล้าง
+          </button>
+        </div>
+      </fieldset>
+      {active && (
+        <p className="flex items-center gap-1 text-xs font-bold">
+          <TriangleAlert className="size-3.5" /> เปิดอยู่: ผู้เล่นผ่านรอบ {label} ได้โดยไม่ต้องได้ OK — ปิดเมื่อ hardware แยก OK/NG ได้แล้ว
+        </p>
+      )}
+    </div>
+  );
+}
+
 const TIMER_VIDEO_FIELDS: { slot: TimerVideoSlot; title: string }[] = [
   { slot: "beforeIntro", title: "VDO สอนก่อนรอบ BEFORE (เล่นก่อนขึ้นปุ่มเริ่มจับเวลา)" },
   { slot: "afterIntro", title: "VDO สอนก่อนรอบ AFTER" },
@@ -836,33 +898,23 @@ export function EditPage() {
             <Timer className="size-4 text-f1-brand-ink" /> เกมจับเวลา BEFORE / AFTER (/I-DOJO/timed)
           </h2>
           <p className="text-xs text-f1-mute">
-            จับเวลา 2 รอบ · กด "เสร็จ" แล้วสั่งกล้องถ่ายรูปตรวจทุกรอบ — ได้ OK ไปต่อ, ได้ NG / ไม่ตอบ ต้องทำรอบนั้นใหม่ ·
+            จับเวลา 2 รอบ · กด "เสร็จ" แล้วสั่งกล้องถ่ายรูปตรวจทุกรอบ — ได้ OK ไปต่อ, ได้ NG / ไม่ตอบ นาฬิการอบนั้นเดินต่อจนกด "เสร็จ" แล้วตรวจผ่าน ·
             ตั้งขา trigger / OK / NG ของกล้องที่หน้า{" "}
             <a href={`${import.meta.env.BASE_URL}gpio`} className="font-medium text-f1-brand-ink underline">
               GPIO
             </a>{" "}
             · VDO ช่องไหนไม่ใส่ = ข้ามช่วงนั้น
           </p>
-          <label
-            className={`flex cursor-pointer items-start gap-2 rounded-sm border-2 p-3 text-sm ${
-              game.timer.bypassCamera ? "border-f1-wrong bg-f1-bad-bg text-f1-bad" : "border-f1-line bg-white text-zinc-700"
-            }`}
-          >
-            <input
-              type="checkbox"
-              className="mt-0.5 size-4"
-              checked={game.timer.bypassCamera}
-              onChange={(e) => setGame({ ...game, timer: { ...game.timer, bypassCamera: e.target.checked } })}
-            />
-            <span>
-              <span className="font-bold">ข้ามผลกล้อง (bypass)</span> — ยังสั่งถ่ายรูปและแสดงผลจริง แต่ได้ OK / NG / ไม่ตอบ ก็ถือว่าผ่านรอบนั้น
-              {game.timer.bypassCamera && (
-                <span className="mt-1 flex items-center gap-1 text-xs font-bold">
-                  <TriangleAlert className="size-3.5" /> เปิดอยู่: ผู้เล่นผ่านได้โดยไม่ต้องได้ OK — ปิดเมื่อ hardware แยก OK/NG ได้แล้ว
-                </span>
-              )}
-            </span>
-          </label>
+          <div className="grid gap-3 md:grid-cols-2">
+            {BYPASS_ROUNDS.map(({ round, label }) => (
+              <RoundBypassField
+                key={round}
+                label={label}
+                value={game.timer.bypass[round]}
+                onChange={(v) => setGame((g) => (g ? { ...g, timer: { ...g.timer, bypass: { ...g.timer.bypass, [round]: v } } } : g))}
+              />
+            ))}
+          </div>
           {TIMER_VIDEO_FIELDS.map(({ slot, title }) => (
             <VideoField
               key={slot}

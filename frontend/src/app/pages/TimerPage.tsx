@@ -15,14 +15,15 @@ import { PORTAL_BOTTOM_GAP } from "./PlayPage";
 // ต่อรอบ: VDO สอน → กดเริ่ม → ทำกิจกรรมที่สถานีจริง → กด "เสร็จ" (หยุดเวลา) → สั่งกล้องถ่ายรูปตรวจผ่าน GPIO
 //   OK → VDO OK → รอบถัดไป · NG / ไม่ตอบ / ผิดปกติ → VDO NG → นาฬิการอบนั้นเดินต่อจากเวลาเดิมทันที (แก้งานแล้วกด "เสร็จ" ใหม่)
 //   ช่วงนับ 3 2 1 / ถ่ายรูปตรวจ / VDO NG ไม่นับเวลา
-//   bypassCamera (ตั้งใน editor) = ยังถ่ายรูปและแสดงผลจริง แต่ผลไหนก็ผ่าน — ใช้ระหว่าง hardware ยังแยก OK/NG ไม่ได้
+//   bypass แยกรอบ (ตั้งใน editor): pass = ผลที่ถือว่าผ่าน (ยังถ่ายรูปและแสดงผลจริง) · skipCamera = ไม่ใช้กล้อง กด "เสร็จ" แล้วผ่านเลย
 // ครบ 2 รอบ → VDO สรุป → ส่ง portal เป็น pass · score = % ที่เร็วขึ้น (0–100)
 // ขากล้อง/active level/timeout ใช้ค่าที่ตั้งในหน้า /gpio (POST /api/gpio/inspect อ่าน gpio_config เอง)
 
 type Round = "before" | "after";
 type PortalStatus = "idle" | "sending" | "sent" | "error";
 // ERROR = เรียก API ไม่สำเร็จ (GPIO เปิดไม่ได้ / กำลังตรวจอยู่ / เน็ตหลุด) ไม่ใช่ผลจากกล้อง
-type CheckResult = "OK" | "NG" | "TIMEOUT" | "BOTH" | "STUCK" | "ERROR";
+// SKIP = รอบนี้ตั้งไม่ใช้กล้อง (bypass) — ไม่ได้ถ่ายรูป
+type CheckResult = "OK" | "NG" | "TIMEOUT" | "BOTH" | "STUCK" | "ERROR" | "SKIP";
 type CameraCheck = { result: CheckResult; ms?: number; detail?: string };
 type Stage =
   | { kind: "loading" }
@@ -63,6 +64,7 @@ const CHECK_TEXT: Record<CheckResult, string> = {
   BOTH: "ผิดปกติ (OK และ NG พร้อมกัน)",
   STUCK: "ผิดปกติ (สัญญาณค้าง)",
   ERROR: "ตรวจไม่ได้",
+  SKIP: "ไม่ได้ใช้กล้อง",
 };
 
 // 83400 → "01:23.4"
@@ -90,7 +92,7 @@ async function inspectCamera(): Promise<CameraCheck> {
 }
 
 function CheckBadge({ check, large }: { check: CameraCheck; large?: boolean }) {
-  const ok = check.result === "OK";
+  const ok = check.result === "OK" || check.result === "SKIP";
   return (
     <span
       className={cn(
@@ -189,7 +191,7 @@ export function TimerPage() {
   }, [stage]);
 
   const videos = settings?.videos ?? {};
-  const bypass = settings?.bypassCamera ?? false;
+  const bypass = settings?.bypass ?? emptyTimer().bypass;
   const before = times.before;
   const after = times.after;
   const done = before !== undefined && after !== undefined;
@@ -255,12 +257,19 @@ export function TimerPage() {
     setStage({ kind: "inspecting", round, ms });
     const check = await inspectCamera();
     if (token !== tokenRef.current) return;
-    setStage({ kind: "result", round, ms, check, passed: check.result === "OK" || bypass });
+    setStage({ kind: "result", round, ms, check, passed: check.result === "OK" || (bypass[round].pass as string[]).includes(check.result) });
   }
 
   function stop() {
     if (stage.kind !== "running") return;
-    handsOff(stage.round, performance.now() - startRef.current);
+    const ms = performance.now() - startRef.current;
+    // รอบนี้ตั้งไม่ใช้กล้อง → ผ่านเลย (ไม่ต้องเอามือออก ไม่ถ่ายรูป)
+    if (bypass[stage.round].skipCamera) {
+      tokenRef.current++;
+      setStage({ kind: "result", round: stage.round, ms, check: { result: "SKIP" }, passed: true });
+      return;
+    }
+    handsOff(stage.round, ms);
   }
 
   // นับ 3 2 1 ให้เอามือออกก่อนถ่าย (ทั้งหลังกด "เสร็จ" และตอนกด "ตรวจใหม่")
@@ -319,7 +328,7 @@ export function TimerPage() {
   } else if (stage.kind === "result" && resultVideo) {
     modal = {
       src: resultVideo,
-      label: `${LABEL[stage.round]} • กล้องตรวจ: ${CHECK_TEXT[stage.check.result]}${stage.passed && stage.check.result !== "OK" ? " (ข้ามผลกล้อง)" : ""}`,
+      label: `${LABEL[stage.round]} • กล้องตรวจ: ${CHECK_TEXT[stage.check.result]}${stage.passed && stage.check.result !== "OK" && stage.check.result !== "SKIP" ? " (ข้ามผลกล้อง)" : ""}`,
       tone: stage.check.result === "OK" ? "ok" : "bad",
       hint: stage.passed ? "ดูจบแล้วไปต่อ" : `ดูจบแล้วนาฬิกา ${LABEL[stage.round]} เดินต่อ — แก้งานแล้วกด “เสร็จ” ใหม่`,
       onDone: afterResult,
@@ -516,7 +525,11 @@ export function TimerPage() {
               {stage.check.detail && <p className="text-base text-f1-mute lg:text-2xl">{stage.check.detail}</p>}
               {stage.passed ? (
                 <p className="text-lg font-bold text-f1-ok-ink lg:text-3xl">
-                  {stage.check.result === "OK" ? "ผ่านการตรวจ" : "ข้ามผลกล้อง — ถือว่าผ่านรอบนี้"}
+                  {stage.check.result === "OK"
+                    ? "ผ่านการตรวจ"
+                    : stage.check.result === "SKIP"
+                      ? "รอบนี้ไม่ใช้กล้อง — ผ่าน"
+                      : "ข้ามผลกล้อง — ถือว่าผ่านรอบนี้"}
                 </p>
               ) : stage.check.result === "ERROR" ? (
                 // ตรวจไม่ได้ (ไม่ใช่ผลจากกล้อง) → ให้กดตรวจใหม่ ไม่ต้องจับเวลาใหม่
