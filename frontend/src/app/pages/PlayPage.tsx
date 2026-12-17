@@ -7,6 +7,7 @@ import { Button } from "../components/ui/button";
 import { cn } from "../components/ui/utils";
 import type { AnswerOption, MatchPair, Theme } from "../types/theme";
 import { getGame, isPairComplete, NoGameError } from "../utils/gameStore";
+import { isLiteMode } from "../utils/liteMode";
 import { forwardKeys, isEmbedded, listenPortal, sendResult, type PortalAck, type PortalResult } from "../utils/portalBridge";
 
 // idle = รอกดเริ่ม · playing = กำลังเล่น · finished = ตอบถูกครบทุกข้อแล้ว
@@ -178,10 +179,10 @@ export function PlayPage() {
   portalStatusRef.current = portalStatus;
 
   // ขยายทั้งหน้าตามขนาดจอ (html.f1-play-scale ใน f1.css) — เฉพาะหน้าเกม หน้า editor คงขนาดเดิม
-  // ?lite=1 = โหมดเบาสำหรับจอที่เครื่องไม่แรง (ตั้งใน URL กิจกรรมที่หน้า Admin ของ portal) — ดู VIDEO_GUIDE.md
+  // โหมดเบา: เปิดเองบน Raspberry Pi (?lite=1 / ?lite=0 บังคับ) — utils/liteMode.ts, VIDEO_GUIDE.md
   useEffect(() => {
     const root = document.documentElement;
-    const lite = new URLSearchParams(window.location.search).get("lite") === "1";
+    const lite = isLiteMode();
     root.classList.add("f1-play-scale");
     if (lite) root.classList.add("f1-lite");
     return () => root.classList.remove("f1-play-scale", "f1-lite", "f1-video-playing");

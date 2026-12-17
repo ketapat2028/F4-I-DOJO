@@ -53,13 +53,17 @@ Pi 4 แรงพอถ้า **ไฟล์ VDO ถูกแบบ** และ 
    - ใส่ฮีตซิงก์ + พัดลม หรือเคสระบายความร้อน, ใช้อะแดปเตอร์ **5V 3A ของ Raspberry Pi**
    - ตรวจ: `vcgencmd get_throttled` ต้องได้ `throttled=0x0` · `vcgencmd measure_temp` ควรต่ำกว่า ~70°C ขณะเล่น
 5. **ปิดของที่ไม่ใช้** — เปิด Chromium แบบ kiosk แท็บเดียว ไม่เปิดโปรแกรมอื่นค้างไว้
+6. **flag ของ Chromium** — ไฟล์ `/etc/chromium.d/99-kiosk-speed` (ใส่ที่ ST4 เมื่อ 2026-12-17): ถอด `--force-renderer-accessibility` ที่ Raspberry Pi OS ตั้งไว้ใน `00-rpi-vars` (สร้าง accessibility tree ทุกครั้งที่หน้าเปลี่ยน) และเพิ่ม `--ignore-gpu-blocklist --enable-gpu-rasterization` ให้ GPU วาดหน้าเว็บ · ย้อนกลับ = ลบไฟล์แล้วเปิด Chromium ใหม่
+   ```
+   export CHROMIUM_FLAGS="${CHROMIUM_FLAGS/--force-renderer-accessibility/} --ignore-gpu-blocklist --enable-gpu-rasterization"
+   ```
 
-## 4. ถ้ายังกระตุก: โหมดเบา `?lite=1`
+## 4. โหมดเบา (เปิดเองบน Pi)
 
-ในหน้า Admin ของ portal เปลี่ยน URL กิจกรรมจาก `http://192.168.2.28/I-DOJO/` เป็น
+ตั้งแต่ 2026-12-17 เกมเปิดโหมดเบาเองเมื่อรันบน Raspberry Pi (Linux ARM) ไม่ต้องแก้ URL · บังคับได้ด้วย `?lite=1` (เปิด) / `?lite=0` (ปิด — เช่นอยากเห็นเอฟเฟกต์เต็มบน Pi) ท้าย URL กิจกรรม เช่น
 
 ```
-http://192.168.2.28/I-DOJO/?lite=1
+http://192.168.2.28/I-DOJO/?lite=0
 ```
 
 origin เดิม portal ยังรับผลได้ตามปกติ · โหมดนี้ตัดแฟลชเต็มจอ, confetti, เรืองแสง และการเด้ง/สั่น เหลือแค่จางเข้าสั้น ๆ (ผลถูก/ผิดยังเห็นจากสีและไอคอน)

@@ -7,6 +7,7 @@ import { Button } from "../components/ui/button";
 import { cn } from "../components/ui/utils";
 import type { TimerSettings, TimerVideoSlot } from "../types/theme";
 import { emptyTimer, getGame } from "../utils/gameStore";
+import { isLiteMode } from "../utils/liteMode";
 import { forwardKeys, isEmbedded, listenPortal, sendResult, type PortalAck } from "../utils/portalBridge";
 import { PORTAL_BOTTOM_GAP } from "./PlayPage";
 
@@ -125,7 +126,7 @@ export function TimerPage() {
   // ขยายตามขนาดจอเหมือนหน้าเกม
   useEffect(() => {
     const root = document.documentElement;
-    const lite = new URLSearchParams(window.location.search).get("lite") === "1";
+    const lite = isLiteMode();
     root.classList.add("f1-play-scale");
     if (lite) root.classList.add("f1-lite");
     return () => root.classList.remove("f1-play-scale", "f1-lite", "f1-video-playing");
